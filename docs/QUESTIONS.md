@@ -14,7 +14,13 @@ decision to DESIGN.md and delete the question here.
 ## Milestone 1: shop
 
 Decided: see [specs/first-shop.md](specs/first-shop.md). Ask about staff mood, breakdowns and supplier
-prices before step 5, and about control bindings after step 1.
+prices before step 5.
+
+## From the first playtest, asked 2026-12-30
+
+- Tiles feel "a tiny bit too tall, and not wide enough". Which sizes for cells and walls?
+- How should the build menu be laid out?
+- How much humor is left in product names, reviews, emails and events, now that quips are out?
 
 ## After playing step 1
 
@@ -31,7 +37,7 @@ These were chosen by agents. Confirm them with the user once they have played it
 - A dragged furniture row stops at 30, and skips what doesn't fit or can't be afforded.
 - Crouch jumps reach about 1.3 m, probably 0.3 m less than in Akuara Nil.
 - Are the keys right: Tab, B, 1-7, R, C, V, Del, P, comma, period?
-- Do the walking speed, bunny hop cap (12 m/s), mouse sensitivity and camera speeds feel right?
+- Are the overhead camera speeds right?
 
 ## Building and grids
 
@@ -71,7 +77,3 @@ These were chosen by agents. Confirm them with the user once they have played it
 - Rival companies, ever?
 - What makes this game different from its inspirations in one sentence?
 - What music and sound mood fits?
-
-## Project
-
-- Set up git? Suggested: local only, one commit per finished and reviewed task.

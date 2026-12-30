@@ -36,6 +36,7 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	_look()
 	await _speeds()
 	await _hops()
 	await _jumping()
@@ -46,6 +47,19 @@ func _run() -> void:
 	await _geometry()
 	print("RESULT: %s (%d failed)" % ["PASS" if failures == 0 else "FAIL", failures])
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _look() -> void:
+	# Degrees one mouse count turned before the default was doubled.
+	var old: float = 1.2 * 0.05
+	for multiplier: float in [1.0, 0.1, 2.5]:
+		player.sensitivity_scale = multiplier
+		player.teleport(FIELD, 0.0)
+		player.look(Vector2(-100.0, -50.0))
+		var want: float = 2.0 * old * multiplier
+		_report("degrees turned by 100 counts at %.2f" % multiplier, rad_to_deg(player.get_facing()), 100.0 * want, 0.001)
+		_report("degrees pitched by 50 counts at %.2f" % multiplier, rad_to_deg(player.camera.rotation.x), 50.0 * want, 0.001)
+	player.sensitivity_scale = 1.0
 
 
 func _speeds() -> void:
@@ -194,8 +208,8 @@ func _walk_landing() -> void:
 
 
 func _jumping() -> void:
-	_report("jump height matches the original", await _jump_height([]), 0.5845, 0.02)
-	_report("crouch jump height of feet", await _jump_height([KEY_CTRL], true), 1.28, 0.03)
+	_report("jump height", await _jump_height([]), 0.483, 0.02)
+	_report("crouch jump height of feet", await _jump_height([KEY_CTRL], true), 1.183, 0.03)
 	await _place(FIELD)
 	_tap(KEY_SPACE)
 	await _ticks(6)
@@ -264,7 +278,7 @@ func _crouching() -> void:
 func _game_speed() -> void:
 	world.clock.set_speed(2)
 	_report("walk speed at 2x", await _top_speed([KEY_W]), 8.7, 0.1)
-	_report("jump height at 2x", await _jump_height([]), 0.5845, 0.02)
+	_report("jump height at 2x", await _jump_height([]), 0.483, 0.02)
 	world.clock.set_speed(8)
 	_report("walk speed at 8x is held to 2x", await _top_speed([KEY_W]), 8.7, 0.1)
 	await _place(FIELD)
@@ -499,7 +513,7 @@ func _brackets_frame(point: Vector3) -> bool:
 
 ## Mouse counts that turn by these angles at the current sensitivity.
 func _degrees(right: float, down: float) -> Vector2:
-	return Vector2(right, down) / (player.sensitivity * 0.05)
+	return Vector2(right, down) / (player.sensitivity * player.sensitivity_scale * 0.05)
 
 
 ## Walls, floors and ground under awkward conditions. Every check moves with real key presses.

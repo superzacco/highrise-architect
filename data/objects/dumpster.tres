@@ -6,7 +6,6 @@
 script = ExtResource("1")
 id = &"dumpster"
 display_name = "Dumpster"
-description = "Your most reliable partner."
 category = &"equipment"
 size = Vector2i(2, 1)
 height = 1.3

@@ -20,8 +20,10 @@ extends RigidBody3D
 @export var air_speed_cap: float = 1.0
 @export var air_accel: float = 50.0
 @export var max_horizontal_speed: float = 12.0
-## 3.47 reaches the 0.58 m that Akuara Nil's jump of 3.0 did, where gravity stayed off for 3 ticks.
+## Reaches about 0.49 m under the stronger gravity below.
 @export var jump_speed: float = 3.47
+## How much stronger gravity is for the body than normal (9.8 m/s2).
+@export var gravity_strength: float = 1.2
 ## A jump press this long before landing still hops on landing.
 @export var jump_buffer_time: float = 0.1
 ## After landing, speed above walking speed is kept this long, so a slightly late hop loses nothing.
@@ -37,8 +39,8 @@ extends RigidBody3D
 @export var crouch_time: float = 0.25
 
 @export_group("Look")
-## Degrees per mouse count is this times 0.05, as in Akuara Nil.
-@export var sensitivity: float = 1.2
+## Degrees per mouse count is this times sensitivity_scale times 0.05, as in Akuara Nil.
+@export var sensitivity: float = 2.4
 @export var fov: float = 90.0
 
 @export_group("Parts")
@@ -53,6 +55,8 @@ const BODY_RENDER_LAYER: int = 1 << 19
 const FLOOR_PROBE: float = 0.04
 
 var world: World
+## The player's own multiplier from the options menu.
+var sensitivity_scale: float = 1.0
 
 var _active: bool = true
 var _yaw: float = 0.0
@@ -84,6 +88,7 @@ func _ready() -> void:
 		(child as VisualInstance3D).layers = BODY_RENDER_LAYER
 	_reset_smoothing()
 	_update_view(0.0)
+	gravity_scale = gravity_strength
 	if _active:
 		camera.make_current()
 	interaction.setup(self)
@@ -136,8 +141,9 @@ func teleport(position_to: Vector3, facing: float) -> void:
 
 ## Mouse movement in screen pixels. Applied at once, never smoothed.
 func look(relative: Vector2) -> void:
-	_yaw = wrapf(_yaw - deg_to_rad(relative.x * sensitivity * 0.05), -PI, PI)
-	_pitch = clampf(_pitch - deg_to_rad(relative.y * sensitivity * 0.05), -PI / 2.0, PI / 2.0)
+	var turn: Vector2 = relative * deg_to_rad(sensitivity * sensitivity_scale * 0.05)
+	_yaw = wrapf(_yaw - turn.x, -PI, PI)
+	_pitch = clampf(_pitch - turn.y, -PI / 2.0, PI / 2.0)
 	camera.rotation = Vector3(_pitch, _yaw, 0.0)
 
 

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current: milestone 1. Step 1 is built and waiting for the user's playtest.**
+**Current: milestone 1. Step 1 playtested, fixes under way. Step 2 started with pathfinding.**
 
 The user chose milestone 1. The order after it is a proposal; confirm it as each one ends.
 

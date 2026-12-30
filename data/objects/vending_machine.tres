@@ -6,7 +6,6 @@
 script = ExtResource("1")
 id = &"vending_machine"
 display_name = "Vending Machine"
-description = "The employee who never asks."
 category = &"display"
 size = Vector2i(1, 1)
 height = 2.0

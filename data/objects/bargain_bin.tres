@@ -6,7 +6,6 @@
 script = ExtResource("1")
 id = &"bargain_bin"
 display_name = "Bargain Bin"
-description = "Where mistakes get discounted."
 category = &"display"
 size = Vector2i(1, 1)
 height = 0.8

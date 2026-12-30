@@ -17,6 +17,10 @@ var target: ActiveGrid
 var is_overhead := false
 ## Screen position to aim at instead of the mouse or crosshair. Used for screenshots.
 var aim_override: Variant = null
+## Where options are kept. Tests set their own before adding the scene.
+var settings_path := UserSettings.DEFAULT_PATH
+
+var _settings: UserSettings
 
 var _glide: CameraGlide
 var _hud: Hud
@@ -80,6 +84,7 @@ func _ready() -> void:
 	_hud.cards_dismissed.connect(tool.cancel)
 	_hud.resumed.connect(_close_menu)
 	_hud.quit_chosen.connect(get_tree().quit)
+	_setup_settings()
 	player.interaction.targets_changed.connect(_hud.set_targets)
 	tool.state_changed.connect(_refresh_ui)
 	_refresh_ui()
@@ -91,6 +96,36 @@ func _ready() -> void:
 			shots.game = self
 			shots.folder = argument.trim_prefix("--shots=")
 			add_child(shots)
+
+
+# Covers quitting from the menu; closing the window also sends the notification below.
+func _exit_tree() -> void:
+	_settings.save()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _settings != null:
+		_settings.save()
+
+
+func _setup_settings() -> void:
+	var path := settings_path
+	# Headless tests and screenshot runs must leave the real file alone.
+	var automated := DisplayServer.get_name() == "headless"
+	for argument: String in OS.get_cmdline_user_args():
+		automated = automated or argument.begins_with("--shots=")
+	if automated and path == UserSettings.DEFAULT_PATH:
+		path = ""
+	_settings = UserSettings.new(path)
+	_settings.load_file()
+	player.sensitivity_scale = _settings.mouse_sensitivity
+	_hud.set_sensitivity(_settings.mouse_sensitivity)
+	_hud.sensitivity_changed.connect(_on_sensitivity_changed)
+
+
+func _on_sensitivity_changed(value: float) -> void:
+	_settings.mouse_sensitivity = value
+	player.sensitivity_scale = _settings.mouse_sensitivity
 
 
 func _process(delta: float) -> void:
@@ -202,6 +237,7 @@ func _open_menu() -> void:
 
 func _close_menu() -> void:
 	_menu_open = false
+	_settings.save()
 	if not _paused_before_menu:
 		world.clock.toggle_pause()
 	tool.enabled = true

@@ -6,7 +6,6 @@
 script = ExtResource("1")
 id = &"flower_stand"
 display_name = "Flower Stand"
-description = "Apologies, sold by the bunch."
 category = &"display"
 size = Vector2i(1, 1)
 height = 1.1

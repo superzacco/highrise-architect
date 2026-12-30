@@ -8,6 +8,7 @@ signal furniture_picked(def_id: StringName)
 signal cards_dismissed
 signal resumed
 signal quit_chosen
+signal sensitivity_changed(value: float)
 
 var _world: World
 var _money_label: Label
@@ -57,6 +58,7 @@ func setup(world: World, defs: Array[ObjectDef]) -> void:
 	root.add_child(_pause_menu)
 	_pause_menu.resumed.connect(func() -> void: resumed.emit())
 	_pause_menu.quit_chosen.connect(func() -> void: quit_chosen.emit())
+	_pause_menu.sensitivity_changed.connect(func(value: float) -> void: sensitivity_changed.emit(value))
 	world.money.changed.connect(_on_money_changed)
 	_on_money_changed(world.money.balance)
 
@@ -111,6 +113,10 @@ func toast(text: String) -> void:
 
 func set_paused_menu(open: bool) -> void:
 	_pause_menu.visible = open
+
+
+func set_sensitivity(value: float) -> void:
+	_pause_menu.set_sensitivity(value)
 
 
 func _on_money_changed(balance: int) -> void:

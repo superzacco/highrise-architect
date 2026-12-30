@@ -1,6 +1,6 @@
 # Milestone 1: the first shop
 
-**Status: agreed 2026-12-29. Step 1 built, not yet playtested.** Decisions the user made are in
+**Status: agreed 2026-12-29. Step 1 playtested 2026-12-30, fixes under way. Step 2 started.** Decisions the user made are in
 [DESIGN.md](../DESIGN.md). Everything marked **[assumed]** here was filled in by an agent. Every
 number is a starting value kept in `data/`, to be tuned by playing.
 
@@ -62,8 +62,8 @@ of invisible colliders for what is near the player, each carrying the sim id it 
 
 ## Goods and stock
 
-- 18 kinds of display furniture, each with 2 to 4 products, for about 50 products. Names carry the
-  satire. Vending and coffee machines sell without the till. **[assumed]**
+- 18 kinds of display furniture, each with 2 to 4 products, for about 50 products. Plain names, no jokes.
+  Vending and coffee machines sell without the till. **[assumed]**
 - The locked glass case simply displays expensive goods here; no unlocking chore. **[assumed]**
 - Order at the computer or overhead. A delivery lands at the drop-off spot one game hour later.
   **[assumed]**
@@ -113,7 +113,7 @@ seconds per customer at 1x. **[assumed]**
 | Neighboring lot | from $3,000 |
 
 - One markup slider for the store, and overrides per product. A suggested price is always visible.
-- Three lenders with different limits, rates and deadlines, each with their own tone in emails.
+- Three lenders with different limits, rates and deadlines, each writing their own emails.
 - If you can't cover a bill, you must borrow. When no lender has any room left, you are bankrupt.
 
 ## Trouble

@@ -16,7 +16,9 @@ var _failures := 0
 func _ready() -> void:
 	# A script error stops a test without returning; don't leave the run hanging.
 	get_tree().create_timer(60.0, true, false, true).timeout.connect(get_tree().quit.bind(1))
+	_remove_settings()
 	_game = GAME.instantiate()
+	_game.settings_path = _settings_file()
 	add_child(_game)
 	_tool = _game.tool
 	_world = _game.world
@@ -32,6 +34,8 @@ func _ready() -> void:
 	await _test_already_there()
 	await _test_redraws()
 	await _test_far_border()
+	await _test_options()
+	_remove_settings()
 	print("%d failed" % _failures)
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -271,6 +275,104 @@ func _test_far_border() -> void:
 	view.queue_free()
 
 
+func _test_options() -> void:
+	var path := _settings_file()
+	var menu := _game._hud._pause_menu
+	var slider := menu._slider
+	_game._open_menu()
+	await _frames(3)
+	_check("the slider starts at 1.00", menu._value_label.text == "1.00" and _game.player.sensitivity_scale == 1.0)
+	_check("the slider is a big target (%s)" % slider.size, slider.size.x >= 260.0 and slider.size.y >= 32.0)
+	_check("the slider takes no keyboard focus", slider.focus_mode == Control.FOCUS_NONE)
+
+	var area := slider.get_global_rect()
+	await _click_at(area.get_center(), MOUSE_BUTTON_WHEEL_UP)
+	_check("wheel up steps it (%s)" % menu._value_label.text, menu._value_label.text == "1.05"
+			and is_equal_approx(_game.player.sensitivity_scale, 1.05))
+	await _click_at(area.get_center(), MOUSE_BUTTON_WHEEL_DOWN)
+	_check("wheel down steps it back", menu._value_label.text == "1.00")
+	# Near the bottom edge, well below the track itself.
+	await _click_at(area.end - Vector2(3, 3), MOUSE_BUTTON_LEFT)
+	_check("clicking the end of the slider gives 4.00 (%s)" % menu._value_label.text,
+			menu._value_label.text == "4.00" and is_equal_approx(_game.player.sensitivity_scale, 4.0))
+	_check("nothing is written while the menu is open", not FileAccess.file_exists(path))
+	_game._close_menu()
+	var saved := UserSettings.new(path)
+	saved.load_file()
+	_check("closing the menu saves it", is_equal_approx(saved.mouse_sensitivity, 4.0))
+
+	# Esc in the middle of a drag: the button comes up with the menu already gone.
+	_game._open_menu()
+	await _frames(2)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = area.end - Vector2(3, 3)
+	press.global_position = press.position
+	get_viewport().push_input(press, true)
+	_game._close_menu()
+	var release := press.duplicate() as InputEventMouseButton
+	release.pressed = false
+	get_viewport().push_input(release, true)
+	_game._open_menu()
+	await _frames(2)
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(area.position.x + 3.0, area.get_center().y)
+	motion.global_position = motion.position
+	get_viewport().push_input(motion, true)
+	await _frames(2)
+	_check("hovering after reopening changes nothing", menu._value_label.text == "4.00")
+	_game._close_menu()
+
+	var fresh: GameRoot = GAME.instantiate()
+	fresh.settings_path = path
+	add_child(fresh)
+	_check("a new game loads it", is_equal_approx(fresh.player.sensitivity_scale, 4.0)
+			and fresh._hud._pause_menu._value_label.text == "4.00")
+	fresh._on_sensitivity_changed(2.0)
+	remove_child(fresh)
+	fresh.free()
+	saved = UserSettings.new(path)
+	saved.load_file()
+	_check("leaving the game saves it", is_equal_approx(saved.mouse_sensitivity, 2.0))
+
+	_check("no file gives the default", _loaded(null) == 1.0)
+	_check("a damaged file gives the default", _loaded("[input\nmouse_sensitivity=%{") == 1.0)
+	for bad: String in ["\"fast\"", "0", "-3.0", "900", "nan", "inf", "[2.0]"]:
+		_check("a saved value of %s gives the default" % bad, _loaded("[input]\nmouse_sensitivity=%s\n" % bad) == 1.0)
+	_check("a saved value of 2.5 is used", is_equal_approx(_loaded("[input]\nmouse_sensitivity=2.5\n"), 2.5))
+
+
+## The sensitivity read from a file holding this text, or from no file for null.
+func _loaded(text: Variant) -> float:
+	_remove_settings()
+	if text != null:
+		FileAccess.open(_settings_file(), FileAccess.WRITE).store_string(text)
+	var settings := UserSettings.new(_settings_file())
+	settings.load_file()
+	return settings.mouse_sensitivity
+
+
+func _settings_file() -> String:
+	return "user://test_settings_%d.cfg" % OS.get_process_id()
+
+
+func _remove_settings() -> void:
+	if FileAccess.file_exists(_settings_file()):
+		DirAccess.remove_absolute(_settings_file())
+
+
+func _click_at(at: Vector2, button: MouseButton) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = button
+		event.pressed = down
+		event.position = at
+		event.global_position = at
+		get_viewport().push_input(event, true)
+	await _frames(2)
+
+
 # --- helpers ---
 
 func _check(what: String, ok: bool) -> void:
@@ -310,7 +412,7 @@ func _stand(x: float, y: float, look_at: Vector3) -> void:
 	var yaw := atan2(-offset.x, -offset.z)
 	var pitch := atan2(offset.y, Vector2(offset.x, offset.z).length())
 	player.teleport(_at(x, y), yaw)
-	var per_count := deg_to_rad(player.sensitivity * 0.05)
+	var per_count := deg_to_rad(player.sensitivity * player.sensitivity_scale * 0.05)
 	player.look(Vector2(0.0, -pitch / per_count))
 	await _physics(3)
 	_screen = _eye_center()

@@ -6,7 +6,7 @@ signal picked(def_id: StringName)
 signal dismissed
 
 const COLUMNS := 6
-const CARD := Vector2(180, 104)
+const CARD := Vector2(180, 60)
 
 var _money: Money
 var _prices: Dictionary[StringName, Label] = {}
@@ -63,10 +63,6 @@ func _card(def: ObjectDef) -> Button:
 	column.add_child(title)
 	var price := UiStyle.label(BuildPlan.money_text(def.price), 17, UiStyle.ACCENT)
 	column.add_child(price)
-	var description := UiStyle.label(def.description, 16, UiStyle.DIM)
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.add_theme_constant_override(&"line_spacing", -2)
-	column.add_child(description)
 	_prices[def.id] = price
 	_costs[def.id] = def.price
 	return card

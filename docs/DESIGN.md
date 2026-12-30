@@ -18,7 +18,7 @@ stores, and everyone competes for the same elevators, floors and staff.
 | Must feel great | Watching the machine run; growth and money; solving logistics | [user] |
 | Role | Landlord who also runs their own businesses | [user] |
 | Multiplayer | Never. Single player only | [user] |
-| Tone | Light satire: deadpan corporate humor in names, emails and events | [user] |
+| Tone | Plain and straight. No quippy flavor text in item descriptions, menus or anywhere else it can go. This replaces the earlier "light satire" answer; what is left of it for product names, reviews, emails and events is being asked | [user] |
 | Release | Decide after a prototype proves it's fun | [user] |
 | Looks vs simulation | Simulation first; visuals simplify as needed | [user] |
 
@@ -119,6 +119,9 @@ The user is a stickler for this, so treat it as a requirement and not as polish.
 | First person speed | The world runs at up to 8x, but you never move or work faster than 2x | [user] |
 | Stopping thieves | Tackle, throw something, or chase them outside | [user] |
 | Bunny hopping | Works, with a speed cap | [user] |
+| Movement feel | Felt good in the first playtest. Gravity raised to 1.2x, and mouse look made twice as fast | [user] |
+| Options | In the Esc menu, starting with mouse sensitivity | [user] |
+| Build menu | Must not cover the screen, and furniture must not be one long list. Wall, floor, door and window belong together in one menu with types to pick from | [user] |
 | Filling shelves | By hand in first person: click and hold, about 5 seconds for an empty shelf | [user] |
 | Shoplifting | Thieves use spots nobody can see, and you can catch them yourself. Ignoring it is allowed. Later: repeat offenders, guards, cameras and alarms; locked cases last | [user] |
 | Mess | Foot traffic dirt plus spills and litter. Empty boxes go in a carried bag, then to the dumpster in one trip | [user] |

@@ -6,7 +6,6 @@
 script = ExtResource("1")
 id = &"till"
 display_name = "Till"
-description = "Where money becomes yours."
 category = &"equipment"
 size = Vector2i(2, 1)
 height = 1.0

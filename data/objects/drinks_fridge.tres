@@ -6,7 +6,6 @@
 script = ExtResource("1")
 id = &"drinks_fridge"
 display_name = "Drinks Fridge"
-description = "Cold drinks. Warm margins."
 category = &"display"
 size = Vector2i(1, 1)
 height = 2.1

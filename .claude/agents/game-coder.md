@@ -16,7 +16,7 @@ Read `docs/ARCHITECTURE.md` first, plus the parts of `docs/DESIGN.md` your task 
 - The active grid can be rotated and raised. Do mouse picking and previews in that grid's space.
 - Show the player why something can't be built, not only that it can't.
 - Placeholder models are simple shapes that read clearly from above and are easy to swap out later.
-- In-game text is light, deadpan corporate satire. Keep controls and error messages plain.
+- In-game text is plain and short. No jokes, quips or flavor text: the user asked for them to go.
 - In `.tscn` files, keep existing `uid` values and leave unrelated nodes alone.
 - Build what the brief asks for. Mention further ideas instead of adding them.
 

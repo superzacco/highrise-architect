@@ -35,6 +35,8 @@ func _run() -> void:
 	await _shot("5_straight_down", 0.6)
 	game.overhead.frame_on(game.lot_center() + Vector3(6.0, 0.0, 6.0), 34.0, deg_to_rad(40.0), 48.0)
 	await _shot("6_street_corner", 0.5)
+	game._open_menu()
+	await _shot("7_pause_menu")
 	get_tree().quit()
 
 
