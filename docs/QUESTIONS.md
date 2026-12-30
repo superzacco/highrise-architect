@@ -16,11 +16,12 @@ decision to DESIGN.md and delete the question here.
 Decided: see [specs/first-shop.md](specs/first-shop.md). Ask about staff mood, breakdowns and supplier
 prices before step 5.
 
-## From the first playtest, asked 2026-12-30
+## Asked 2026-12-30, waiting for answers
 
-- Tiles feel "a tiny bit too tall, and not wide enough". Which sizes for cells and walls?
-- How should the build menu be laid out?
-- How much humor is left in product names, reviews, emails and events, now that quips are out?
+- Aisle widths: how do they work, and which size are cells and walls?
+- What does a wide aisle do for you, beyond looking roomy?
+- What unlocks managing from overhead?
+- Carrying, ordering, the till, queues and empty shelves in step 2: see the chat.
 
 ## After playing step 1
 
@@ -35,7 +36,6 @@ These were chosen by agents. Confirm them with the user once they have played it
 - The crosshair reaches things behind furniture, but not behind windows.
 - Room and floor drags that leave your land are refused whole; bulldoze drags are trimmed to it.
 - A dragged furniture row stops at 30, and skips what doesn't fit or can't be afforded.
-- Crouch jumps reach about 1.3 m, probably 0.3 m less than in Akuara Nil.
 - Are the keys right: Tab, B, 1-7, R, C, V, Del, P, comma, period?
 - Are the overhead camera speeds right?
 

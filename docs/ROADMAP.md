@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current: milestone 1. Step 1 playtested, fixes under way. Step 2 started with pathfinding.**
+**Current: milestone 1. Step 2 under way: pathfinding done, build menu rework in progress.**
 
 The user chose milestone 1. The order after it is a proposal; confirm it as each one ends.
 
@@ -10,8 +10,8 @@ Prove that running one small shop is fun, both from above and in person. Full sp
 [specs/first-shop.md](specs/first-shop.md). The user plays it after every step.
 
 - [x] Step 1, walk and build: both views, movement, interaction, walls, furniture
-- [ ] Step 2, open for business: stock, shelves, customers, till, clock, money
-- [ ] Step 3, not just you: computer, staff, loans, report, reviews, emails
+- [ ] Step 2, open for business: stock, ordering on the computer, shelves, customers, till, clock, money
+- [ ] Step 3, not just you: staff, loans, report, reviews, emails
 - [ ] Step 4, trouble: mess, trash, shoplifting, buying land, heatmap
 - [ ] Step 5, more trouble: staff mood and breaks, breakdowns, supplier prices
 - [ ] Benchmark with 5,000 people, run at step 2 so scale problems show up early

@@ -9,16 +9,16 @@ number is a starting value kept in `data/`, to be tuned by playing.
 You stand in a run-down corner shop in first person. The phone-booth-sized back room has a computer
 and three boxes of crisps. You grab the boxes, walk to the empty shelf and hold click: it fills up
 in about five seconds. The first customer wanders in, takes a bag, and waits at the till. You ring
-them up. You sit down at the computer, order drinks, and notice that someone asked for batteries.
+them up. You walk to the computer, order drinks on its screen, and notice that someone asked for batteries.
 You press Tab and the camera lifts out of your head to look down on the whole shop. You drag out a
 new wall, drop in a fridge, and press Tab again to land back in your body.
 
 ## Two views
 
 - **Tab** switches between first person and overhead at any time. **[assumed]**
-- Every action is one sim method that both views call, so neither view gets special powers.
-- **Overhead** has menus on screen. **First person** has the same menus on the back room computer.
-  Each menu is built once and shown in both places.
+- Every action is one sim method, whichever view calls it.
+- **Overhead** can only build. Managing from there is a later unlock. **First person** does everything:
+  build, stock, serve, and order on the back room computer, an in-world screen.
 - You can build in first person too, by aiming at the floor or a wall. **[assumed]**
 - While you are overhead, your body stands where you left it. Later, a research item lets it work by
   itself and take click orders. **The owner is an ordinary worker record** whose controller is
@@ -65,10 +65,9 @@ of invisible colliders for what is near the player, each carrying the sim id it 
 - 18 kinds of display furniture, each with 2 to 4 products, for about 50 products. Plain names, no jokes.
   Vending and coffee machines sell without the till. **[assumed]**
 - The locked glass case simply displays expensive goods here; no unlocking chore. **[assumed]**
-- Order at the computer or overhead. A delivery lands at the drop-off spot one game hour later.
+- Order at the back room computer. A delivery lands at the drop-off spot one game hour later.
   **[assumed]**
-- One box fills one empty shelf. You can carry **four boxes at once**, so there is no trip per
-  shelf. **[assumed]**
+- One box fills one empty shelf. You can carry **two boxes at once** at the start, and more with upgrades.
 - Hold click on a shelf to fill it: 5 seconds from empty, less when partly full. The first box
   placed on an empty, unassigned shelf also sets its product. **[assumed]**
 - An empty box drops as trash. Click it into your bag, which holds 30, and empty the bag at the
@@ -92,7 +91,7 @@ customers a day, with rushes around noon and 17:00. **[assumed]**
 ## Till
 
 By hand, you click each item to scan it, with no cooldown. Most customers pay by card, which needs
-nothing from you. A few pay cash, and you pick out the change. A cashier handles everything, so with
+nothing from you. A few pay cash, and you give change with a number key per bill and coin. A cashier handles everything, so with
 one hire you can split the work either way: one at the till, one on stock. A cashier takes about 4 real
 seconds per customer at 1x. **[assumed]**
 
@@ -122,8 +121,7 @@ seconds per customer at 1x. **[assumed]**
   sweep across them to clean. A dirty shop costs reputation.
 - **Shoplifters** are about 1 in 25 customers. They pick a display out of sight of you and your
   staff, then head for the door. Being seen makes them give up. You can stop one in person by **tackling** them, **throwing** something at them, or
-  **chasing** them down the street to get the goods back. From overhead, you click them before they
-  reach the exit. Hitting an innocent person costs reputation. **[assumed]**
+  **chasing** them down the street to get the goods back. Hitting an innocent person costs reputation. **[assumed]**
 - Doing nothing about it is a valid choice. The loss is a line in the report.
 - **Later in this milestone:** staff mood and quitting, breaks and tiredness, breakdowns, and
   supplier price swings. Each gets its own short round of questions first.
@@ -167,21 +165,23 @@ The user plays after each step and gets asked how it felt before the next one st
 
 1. **Walk and build.** Movement, interaction, both cameras and the switch, building tools,
    furniture, gray neighborhood.
-2. **Open for business.** Stock, filling shelves, customers, till, clock, money. Benchmark with
+2. **Open for business.** Stock, ordering on the computer, filling shelves, customers, till, clock, money. Benchmark with
    5,000 people.
-3. **Not just you.** Shared menus on the computer, staff, loans, report, reviews, emails.
+3. **Not just you.** Staff, loans, report, reviews, emails.
 4. **Trouble.** Mess, trash bag, shoplifting, buying land, heatmap.
 5. **More trouble.** Staff mood and breaks, breakdowns, supplier prices.
 
 ## Done when
 
-- [ ] A new game reaches its first sale within a minute, in either view
-- [ ] Every action in this spec works in both views
+- [ ] A new game reaches its first sale within a minute
+- [ ] Everything can be done in first person, and building works in both views
 - [ ] Money and goods always add up in tests, and the same seed replays the same day
 - [ ] Building while people are walking never leaves anyone stuck for good
 - [ ] 60 fps on the user's laptop with a full shop, and the 5,000 person benchmark is recorded
 - [ ] The user has played several days and said whether it is fun
 
 ## Later, not in this milestone
+
+Managing the shop from overhead, as an unlock.
 
 The owner working by itself and taking orders from overhead, as a research item.

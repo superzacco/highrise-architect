@@ -18,7 +18,7 @@ stores, and everyone competes for the same elevators, floors and staff.
 | Must feel great | Watching the machine run; growth and money; solving logistics | [user] |
 | Role | Landlord who also runs their own businesses | [user] |
 | Multiplayer | Never. Single player only | [user] |
-| Tone | Plain and straight. No quippy flavor text in item descriptions, menus or anywhere else it can go. This replaces the earlier "light satire" answer; what is left of it for product names, reviews, emails and events is being asked | [user] |
+| Tone | Plain and straight, with rare humor that is clever rather than in your face: mostly brand names that give a little chuckle when you read them. No quips in item descriptions or menus | [user] |
 | Release | Decide after a prototype proves it's fun | [user] |
 | Looks vs simulation | Simulation first; visuals simplify as needed | [user] |
 
@@ -33,7 +33,9 @@ stores, and everyone competes for the same elevators, floors and staff.
 | Walls | Thin, on cell edges, drawn by hand Prison Architect style | [user] |
 | Room modules | Prefab rooms come later | [user] |
 | Construction | Small things are instant; floors, shafts and buildings take time | [user] |
-| Cell size | 1 m | [assumed] |
+| Cell size | 1 m for now. Tiles felt slightly too tall and too narrow. Being asked, together with aisle widths | [assumed] |
+| Aisle width | Variable: cheap tiny aisles for something like a small culture shop, expensive wide ones for something like Costco. How it works is being asked | [user] |
+| Wall, floor, door and window types | All wanted, in this order: double doors, sliding doors, staff-only doors, big shop windows, glass walls, then wall materials, half walls, floors | [user] |
 | Late-game scale | 100 floors and 5,000+ people | [user] |
 
 ## Controls and game feel
@@ -45,9 +47,9 @@ The user is a stickler for this, so treat it as a requirement and not as polish.
   does it take, how often, and what happens when there are 100 of them?
 - **Cook, Serve, Delicious** is the reference for hands-on work: quick keyboard combos that feel
   good to get right.
-- **Two views, two ways to manage.** The overhead view is the godlike, know-everything business
-  manager. Walking is first person and in person. Both can do practically everything; in first
-  person, services such as ordering stock and hiring are on a computer in the back room.
+- **Two views.** Walking is first person and in person: you stock, serve and sell with your hands, and
+  order and manage on the computer in the back room. The overhead view can only build for now. The
+  godlike, know-everything business manager is a later unlock.
 - **Minor chores are fine if you never repeat the trip.** Good: click each empty box into a bag you
   carry, then visit the dumpster once. Bad: walking 25 boxes to the dumpster one at a time.
 - **Hand work is for when you are small.** By the time there are 50 shelves, staff do it.
@@ -57,11 +59,11 @@ The user is a stickler for this, so treat it as a requirement and not as polish.
 | Topic | Decision | |
 |---|---|---|
 | View | Overhead management camera and a walking character, with a toggle | [user] |
-| Two equal modes | You can do practically everything in either mode, so it works as a tycoon and as a simulator | [user] |
+| Overhead view | Only builds at first. Ordering, prices and the rest of managing from overhead is a later unlock. This replaces "everything in either mode" | [user] |
 | Walking | First person, working from the very first version | [user] |
 | Movement | Source engine style, based on the user's Akuara Nil project | [user] |
 | Interaction | Based on the Akuara Nil interaction raycast | [user] |
-| Computers | In-world screens that can do pretty much everything the overhead menus can, based on the Akuara Nil screens | [user] |
+| Computers | In-world screens based on the Akuara Nil ones, from step 2 on. The back room computer is where you order stock and manage the shop | [user] |
 | Purpose of walking | Hands-on work early (stock, serve, clean), boss actions later | [user] |
 
 ## Business
@@ -115,13 +117,16 @@ The user is a stickler for this, so treat it as a requirement and not as polish.
 | Neighborhood in milestone 1 | Plain gray boxes with no detail. The focus is on your land. The generated map comes later | [user] |
 | Buying land | You just get the land and whatever is on it. No popup or choice: keep it, change it, or bulldoze it seconds later | [user] |
 | Overhead body | Your body stands still while you are overhead. Working by itself and taking click orders comes later as research, reusing the staff NPC | [user] |
-| Till by hand | Click each item, no cooldown. Card needs no input; a few customers pay cash and need change | [user] |
+| Till by hand | Click each item, no cooldown. Card needs no input; a few customers pay cash and need change. Change is given with a number key per bill and coin | [user] |
 | First person speed | The world runs at up to 8x, but you never move or work faster than 2x | [user] |
 | Stopping thieves | Tackle, throw something, or chase them outside | [user] |
 | Bunny hopping | Works, with a speed cap | [user] |
-| Movement feel | Felt good in the first playtest. Gravity raised to 1.2x, and mouse look made twice as fast | [user] |
+| Movement feel | Felt good in the first playtest. Gravity raised to 1.2x with the lower jump that comes with it, and mouse look made twice as fast | [user] |
 | Options | In the Esc menu, starting with mouse sensitivity | [user] |
-| Build menu | Must not cover the screen, and furniture must not be one long list. Wall, floor, door and window belong together in one menu with types to pick from | [user] |
+| Build menu | Tabs along the bottom. Menus pop out on hover, up to 2 or 3 rows tall, one at a time. Walls, floors, doors and windows share one. See [specs/build-menu.md](specs/build-menu.md) | [user] |
+| Sort and filter | In every build menu and similar list: by price, size and so on | [user] |
+| Build menu, later | Search, and a hold-B wheel | [user] |
+| Carrying | Two boxes at once at the start; you stock shelves from the boxes you hold. Upgrades let you hold more | [user] |
 | Filling shelves | By hand in first person: click and hold, about 5 seconds for an empty shelf | [user] |
 | Shoplifting | Thieves use spots nobody can see, and you can catch them yourself. Ignoring it is allowed. Later: repeat offenders, guards, cameras and alarms; locked cases last | [user] |
 | Mess | Foot traffic dirt plus spills and litter. Empty boxes go in a carried bag, then to the dumpster in one trip | [user] |
@@ -132,6 +137,7 @@ The user is a stickler for this, so treat it as a requirement and not as polish.
 |---|---|---|
 | Style | Leaning textured retro (PS1/N64); not final | [user] |
 | People | Very simple shapes with many combinations, in the spirit of Prison Architect's characters | [user] |
+| People in step 2 | Simple people with a walking motion and varied colors. Hair, hats and outfits later | [user] |
 | How people are made | 3D shapes with swappable skin, hair, hat, outfit and prop, drawn instanced | [assumed] |
 | Models | Agents make placeholders; the user makes the real ones later | [user] |
 
