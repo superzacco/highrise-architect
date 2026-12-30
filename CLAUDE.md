@@ -94,7 +94,7 @@ Godot can exit 0 despite script errors, so read the output for `ERROR`, not only
   code from it. **Never edit anything in it.**
 - `../Akuara-Nil` is the user's project with the movement, interaction and in-world screen code this
   game is based on. Same rule: read and copy freely, never edit. Leave other sibling folders alone.
-- The game scene is `view/game.tscn`. Making it the main scene needs the editor closed.
+- The game scene is `view/game.tscn`, which is also the main scene (F5).
 - The prototype files (`main.tscn`, `entities/`, `resources/`, `GameMGR.gd`) are to be replaced. Remove each one
   when its replacement works, not before.
 - Close the Godot editor, or ask the user to, before agents edit `.tscn` files or `project.godot`.

@@ -23,7 +23,7 @@ timeout 60 "$GODOT" --headless --path . --import > import.log 2>&1
 run sim --script res://tests/run_tests.gd
 run movement res://view/player/movement_test.tscn
 run building res://tools/build_tool_test.tscn
-run smoke res://view/game.tscn --quit-after 300
+run smoke --quit-after 300
 
 FAIL=0
 for i in "${!PIDS[@]}"; do
