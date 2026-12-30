@@ -76,7 +76,7 @@ what to try, which controls to use, what is still placeholder, and questions abo
 Run from the project root, in Bash:
 
 ```bash
-dev/check.sh <name>    # all tests and a smoke test, about 15 s; ends in ALL OK or what broke
+dev/check.sh <name>    # all tests and a smoke test, about 20 s; ends in ALL OK or what broke
 ```
 
 It works on a private copy of the project per name, so agents and the user's open editor don't

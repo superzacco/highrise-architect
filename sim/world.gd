@@ -11,6 +11,7 @@ const BACK_ROOM := Rect2i(19, 19, 3, 3)
 var clock: Clock
 var money: Money
 var build: Builder
+var paths: Paths
 var grids: Array[BuildGrid] = []
 var rng := RandomNumberGenerator.new()
 var defs: Dictionary[StringName, ObjectDef] = {}
@@ -26,6 +27,7 @@ func _init(object_defs: Array[ObjectDef], seed_value: int) -> void:
 	clock = Clock.new()
 	money = Money.new()
 	build = Builder.new(grids, money, clock, defs)
+	paths = Paths.new(grids, defs)
 
 
 ## The corner lot with the run-down shop. Call once on a new world.
@@ -33,7 +35,6 @@ func start_shop() -> void:
 	var grid := BuildGrid.new(0, GRID_SIZE, Vector3(-24.0, 0.0, -24.0))
 	grid.owned.append(START_LOT)
 	grids.append(grid)
-	money.earn(SimTuning.START_MONEY, &"start")
 
 	var old: int = Builder.OLD_TICK
 	for y: int in range(SHOP.position.y, SHOP.end.y):
@@ -54,6 +55,8 @@ func start_shop() -> void:
 	build.add_starting_object(0, 0, &"dry_shelf", Vector2i(24, 19), 0)
 	build.add_starting_object(0, 0, &"till", Vector2i(25, 24), 0)
 	build.add_starting_object(0, 0, &"dumpster", Vector2i(29, 20), 1)
+	# Last, as the shop above is written without signals: nothing may look at it before it's done.
+	money.earn(SimTuning.START_MONEY, &"start")
 
 
 ## Where the player stands, in grid space. Building into that spot is refused.

@@ -55,6 +55,11 @@ These were chosen by agents. Confirm them with the user once they have played it
 - 1 m cells for walls and furniture alike.
 - People as simple 3D shapes with swappable parts, rather than flat sprites.
 
+## People and paths
+
+- Someone sealed into a room with no way out currently stays trapped until the player opens one. Only
+  if furniture is also placed on their own cell do they step out through the wall. What should happen?
+
 ## Offices, staff and tenants
 
 - Which Corporation Inc. features matter most: supervisors, janitors, IT, happiness, upgrades?

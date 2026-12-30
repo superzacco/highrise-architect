@@ -68,7 +68,22 @@ path search over every cell in the tower is not acceptable.
 - Move a system to native code (Rust or C++) only after a benchmark shows it is the problem, and
   only after asking the user.
 - Keep a headless benchmark for the sim. Record its results in this file with the date and the
-  scenario, and compare after any change to people or pathfinding. No results yet.
+  scenario, and compare after any change to people or pathfinding.
+
+**Pathfinding, 2026-12-30** (`tests/bench_paths.gd`, 48 x 48 floor, 48 rooms and shelf rows, 60
+destinations, 5,000 people, 200 new paths per tick, on the user's laptop):
+
+| Case | Time |
+|---|---|
+| Steady use | 1.7 to 2.2 ms per tick; the same code varies that much between runs on this laptop |
+| `can_reach` | 2.6 to 4 us each |
+| First tick after placing one crate | 10 to 14 ms |
+| First tick after a wall across the whole floor | 83 to 115 ms, once |
+
+Each set of goals has one cached distance field that everyone going there shares, so keep the number
+of different goal arrays small. When
+`version` changes, let only a fixed number of people ask again per tick, in id order: that spreads
+the hitch after an edit, and a count (not a time limit) keeps the same seed repeatable.
 
 ## Saving
 

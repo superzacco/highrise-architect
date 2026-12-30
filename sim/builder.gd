@@ -381,6 +381,9 @@ func _apply(plan: Plan) -> BuildCheck:
 		grid.write_object(object)
 		_touch(dirty, object.level, object.footprint())
 
+	# Before the money moves, as its listeners may already ask about the new layout.
+	for changed_level: int in dirty:
+		grid.changed_first.emit(changed_level, dirty[changed_level])
 	if plan.result.cost > 0:
 		_money.pay(plan.result.cost, &"building")
 	else:

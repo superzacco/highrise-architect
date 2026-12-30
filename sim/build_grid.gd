@@ -3,6 +3,9 @@ extends RefCounted
 ## A grid of cells and edges on any number of levels, stored in chunks so empty space costs nothing.
 ## Read it freely. Only Builder and World call the write_ methods.
 
+## Sent for every level a change touched, before the first `changed`. Only for data derived inside the
+## sim (Paths), so that it is up to date whoever asks it from a `changed` listener.
+signal changed_first(level: int, area: Rect2i)
 signal changed(level: int, area: Rect2i)
 
 enum EdgeKind { NONE, WALL, DOOR, WINDOW }

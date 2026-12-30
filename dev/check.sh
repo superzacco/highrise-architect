@@ -20,7 +20,7 @@ run() {
 }
 
 timeout 60 "$GODOT" --headless --path . --import > import.log 2>&1
-run sim --script res://tests/run_tests.gd
+for part in 1 2 3 4; do run "sim$part" --script res://tests/run_tests.gd -- --part=$part/4; done
 run movement res://view/player/movement_test.tscn
 run building res://tools/build_tool_test.tscn
 run smoke --quit-after 300
