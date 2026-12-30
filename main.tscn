@@ -1,0 +1,21 @@
+[gd_scene format=3 uid="uid://bav5buijt5clf"]
+
+[ext_resource type="Script" uid="uid://vk03crsvpvoh" path="res://entities/plot.gd" id="1_ig7tw"]
+[ext_resource type="Script" uid="uid://c3ouget2hcvib" path="res://entities/player.gd" id="2_0xm2m"]
+
+[node name="Main" type="Node" unique_id=413679465]
+
+[node name="Plot" type="Node3D" parent="." unique_id=1031357566]
+script = ExtResource("1_ig7tw")
+width = 15
+depth = 30
+
+[node name="Player" type="Node3D" parent="." unique_id=476223172 node_paths=PackedStringArray("cam", "x")]
+script = ExtResource("2_0xm2m")
+cam = NodePath("X/cam")
+x = NodePath("X")
+sensitivity = 2.0
+
+[node name="X" type="Node3D" parent="Player" unique_id=1972014312]
+
+[node name="cam" type="Camera3D" parent="Player/X" unique_id=104497273]
