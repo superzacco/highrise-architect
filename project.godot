@@ -15,10 +15,6 @@ run/main_scene="res://view/game.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
 
-[autoload]
-
-GameMGR="*uid://de4aoj3cy4b3m"
-
 [display]
 
 window/stretch/mode="canvas_items"
@@ -27,9 +23,7 @@ window/stretch/aspect="expand"
 [file_customization]
 
 folder_colors={
-"res://assets/": "yellow",
-"res://entities/": "pink",
-"res://resources/": "green"
+"res://assets/": "yellow"
 }
 
 [gui]

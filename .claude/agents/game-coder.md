@@ -9,7 +9,7 @@ You write the presentation and controls of Highrise Architect, a Godot 4.8 GDScr
 
 Read `docs/ARCHITECTURE.md` first, plus the parts of `docs/DESIGN.md` your task touches.
 
-- Write only in `view/`, `tools/`, `ui/`, `data/`, `assets/`, `main.tscn` and `project.godot`. If the
+- Write only in `view/`, `tools/`, `ui/`, `data/`, `assets/` and `project.godot`. If the
   sim lacks something you need, report it rather than working around it.
 - Read sim state freely, but change it only through its public methods.
 - Draw tiles, walls, objects and people with MultiMesh or merged chunk meshes, never a node each.

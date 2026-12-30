@@ -48,7 +48,7 @@ docs current. It hands implementation to subagents, and only makes trivial edits
 | Agent | Model | Use for | Writes to |
 |---|---|---|---|
 | `sim-coder` | Sonnet | Simulation: grids, people, stock, money, pathfinding | `sim/`, `tests/` |
-| `game-coder` | Sonnet | Rendering, camera, build tools, UI, scenes, placeholder models | `view/`, `ui/`, `tools/`, `data/`, `main.tscn` |
+| `game-coder` | Sonnet | Rendering, camera, build tools, UI, scenes, placeholder models | `view/`, `ui/`, `tools/`, `data/`, `project.godot` |
 | `reviewer` | Opus | Checks finished work against the spec, runs tests | Nothing |
 | `scout` | Haiku | Looks things up: Godot docs, this code, `foundation-architect` | Nothing |
 
@@ -89,14 +89,13 @@ Godot can exit 0 despite script errors, so read the output for `ERROR`, not only
 
 - The simulation never depends on nodes, scenes, rendering or input. See ARCHITECTURE.md.
 - Nothing in the world gets its own node per tile, wall or person. That can't reach 100 floors.
-- Every player action works in both views. It is one sim method that both views call.
+- Every player action is one sim method, whichever view calls it. Overhead can only build for now;
+  ordering, stocking and serving happen in person. See DESIGN.md.
 - `../foundation-architect` is a separate project by the user. You may read it, and copy and adapt
   code from it. **Never edit anything in it.**
 - `../Akuara-Nil` is the user's project with the movement, interaction and in-world screen code this
   game is based on. Same rule: read and copy freely, never edit. Leave other sibling folders alone.
 - The game scene is `view/game.tscn`, which is also the main scene (F5).
-- The prototype files (`main.tscn`, `entities/`, `resources/`, `GameMGR.gd`) are to be replaced. Remove each one
-  when its replacement works, not before.
 - Close the Godot editor, or ask the user to, before agents edit `.tscn` files or `project.godot`.
   An open editor can overwrite those edits.
 - Git: `main` on github.com/superzacco/highrise-architect, which is **public**. Commit and push each
