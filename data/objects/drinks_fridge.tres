@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ObjectDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/object_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"drinks_fridge"
+display_name = "Drinks Fridge"
+description = "Cold drinks. Warm margins."
+category = &"display"
+size = Vector2i(1, 1)
+height = 2.1
+price = 40000
+blocks_walking = true
+color = Color(0.2, 0.5, 0.85, 1)

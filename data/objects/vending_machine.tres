@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ObjectDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/object_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"vending_machine"
+display_name = "Vending Machine"
+description = "The employee who never asks."
+category = &"display"
+size = Vector2i(1, 1)
+height = 2.0
+price = 60000
+blocks_walking = true
+color = Color(0.8, 0.15, 0.15, 1)

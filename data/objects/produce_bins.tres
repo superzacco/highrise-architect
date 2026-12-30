@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ObjectDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/object_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"produce_bins"
+display_name = "Produce Bins"
+description = "Vegetables on a strict deadline."
+category = &"display"
+size = Vector2i(2, 1)
+height = 0.9
+price = 18000
+blocks_walking = true
+color = Color(0.35, 0.65, 0.25, 1)

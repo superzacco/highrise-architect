@@ -1,0 +1,222 @@
+class_name PlayerColliders
+extends Node3D
+## Invisible solid shapes for what is near the player: ground, walls, door frames and furniture.
+## Bodies are pooled and reused. Furniture bodies carry their grid id and object id for the crosshair.
+
+## Layers: walls and solid furniture block the player and the crosshair ray.
+const LAYER_SOLID: int = 1
+## Anything the crosshair can pick.
+const LAYER_TARGET: int = 2
+
+const LEVEL_HEIGHT: float = 3.0
+
+@export var radius_cells: int = 6
+@export var wall_thickness: float = 0.1
+@export var door_height: float = 2.2
+@export var floor_thickness: float = 0.2
+## Height of the standing body. Every level it reaches into gets collision, plus the one below.
+@export var body_height: float = 1.8
+
+## The ground plane is finite, so it is moved along once the player is this far from its middle.
+const GROUND_FOLLOW: float = 100.0
+
+var _world: World
+var _bodies: Array[StaticBody3D] = []
+var _used: int = 0
+var _ground: StaticBody3D
+## Per grid: the local cell (x, y) and the lowest and highest level built.
+var _built: Array[Vector4i] = []
+var _watched: int = 0
+var _dirty: bool = true
+
+
+func _ready() -> void:
+	_ground = StaticBody3D.new()
+	_ground.collision_layer = LAYER_SOLID
+	_ground.collision_mask = 0
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var plane: WorldBoundaryShape3D = WorldBoundaryShape3D.new()
+	plane.plane = Plane(Vector3.UP, 0.0)
+	shape.shape = plane
+	_ground.add_child(shape)
+	add_child(_ground)
+
+
+func setup(world: World) -> void:
+	_world = world
+	_watch_grids()
+	_dirty = true
+
+
+## Rebuilds only when the player is in another cell or level, or a grid was added or changed.
+func update_around(position_at: Vector3) -> void:
+	_follow_ground(position_at)
+	if _world != null and _world.grids.size() != _watched:
+		_watch_grids()
+		_dirty = true
+	if _dirty or _keys_at(position_at) != _built:
+		refresh(position_at)
+
+
+func refresh(position_at: Vector3) -> void:
+	_follow_ground(position_at)
+	_built = _keys_at(position_at)
+	_dirty = false
+	_used = 0
+	if _world != null:
+		for i: int in _world.grids.size():
+			_build_grid(_world.grids[i], _built[i])
+	for i: int in range(_used, _bodies.size()):
+		_bodies[i].collision_layer = 0
+		(_bodies[i].get_child(0) as CollisionShape3D).disabled = true
+
+
+func _watch_grids() -> void:
+	for grid: BuildGrid in _world.grids:
+		if not grid.changed.is_connected(_on_grid_changed):
+			grid.changed.connect(_on_grid_changed)
+	_watched = _world.grids.size()
+
+
+func _on_grid_changed(_level: int, _area: Rect2i) -> void:
+	_dirty = true
+
+
+## World ground is always at y = 0.
+func _follow_ground(position_at: Vector3) -> void:
+	var flat: Vector3 = Vector3(position_at.x, 0.0, position_at.z)
+	if flat.distance_to(_ground.position) > GROUND_FOLLOW:
+		_ground.position = flat
+
+
+func _keys_at(position_at: Vector3) -> Array[Vector4i]:
+	var keys: Array[Vector4i] = []
+	if _world == null:
+		return keys
+	for grid: BuildGrid in _world.grids:
+		var local: Vector3 = grid.get_transform().affine_inverse() * position_at
+		var lowest: int = maxi(floori(local.y / LEVEL_HEIGHT) - 1, 0)
+		var highest: int = floori((local.y + body_height) / LEVEL_HEIGHT)
+		keys.append(Vector4i(floori(local.x), floori(local.z), lowest, highest))
+	return keys
+
+
+func _build_grid(grid: BuildGrid, key: Vector4i) -> void:
+	var to_world: Transform3D = grid.get_transform()
+	var centre: Vector2i = Vector2i(key.x, key.y)
+	var low: Vector2i = centre - Vector2i(radius_cells, radius_cells)
+	var high: Vector2i = centre + Vector2i(radius_cells, radius_cells)
+	for level: int in range(key.z, key.w + 1):
+		_build_walls(grid, to_world, level, low, high)
+		# A floor lying on the world ground needs no slab, and its edges would only be seams.
+		if grid.origin.y + level * LEVEL_HEIGHT > 0.01:
+			_build_floors(grid, to_world, level, low, high)
+		_build_objects(grid, to_world, level, low, high)
+
+
+## Side 0 edges run along X, side 1 along Z. Straight runs become one box, so there are no seams.
+func _build_walls(grid: BuildGrid, to_world: Transform3D, level: int, low: Vector2i, high: Vector2i) -> void:
+	for side: int in 2:
+		var line_low: int = maxi(low.y if side == 0 else low.x, 0)
+		var line_high: int = mini(high.y if side == 0 else high.x, grid.size.y if side == 0 else grid.size.x)
+		var along_low: int = maxi(low.x if side == 0 else low.y, 0)
+		var along_high: int = mini(high.x if side == 0 else high.y, (grid.size.x if side == 0 else grid.size.y) - 1)
+		for line: int in range(line_low, line_high + 1):
+			var solid_start: int = -1
+			var door_start: int = -1
+			for along: int in range(along_low, along_high + 2):
+				var kind: BuildGrid.EdgeKind = BuildGrid.EdgeKind.NONE
+				if along <= along_high:
+					var edge: Vector3i = Vector3i(along, line, 0) if side == 0 else Vector3i(line, along, 1)
+					kind = grid.get_edge(level, edge)
+				var solid: bool = kind == BuildGrid.EdgeKind.WALL or kind == BuildGrid.EdgeKind.WINDOW
+				var door: bool = kind == BuildGrid.EdgeKind.DOOR
+				if solid and solid_start < 0:
+					solid_start = along
+				elif not solid and solid_start >= 0:
+					_add_wall(to_world, level, side, line, solid_start, along, 0.0)
+					solid_start = -1
+				if door and door_start < 0:
+					door_start = along
+				elif not door and door_start >= 0:
+					_add_wall(to_world, level, side, line, door_start, along, door_height)
+					door_start = -1
+
+
+## Floored cells are joined into as few slabs as possible: runs along X, then equal runs along Z.
+func _build_floors(grid: BuildGrid, to_world: Transform3D, level: int, low: Vector2i, high: Vector2i) -> void:
+	var first: Vector2i = low.max(Vector2i.ZERO)
+	var last: Vector2i = high.min(grid.size - Vector2i.ONE)
+	# Slabs still growing, keyed by (start x, end x), holding the row they started on.
+	var open: Dictionary[Vector2i, int] = {}
+	for z: int in range(first.y, last.y + 2):
+		var runs: Dictionary[Vector2i, int] = {}
+		var start: int = -1
+		for x: int in range(first.x, last.x + 2):
+			var floored: bool = x <= last.x and z <= last.y \
+					and grid.get_floor(level, Vector2i(x, z)) != BuildGrid.FloorKind.NONE
+			if floored and start < 0:
+				start = x
+			elif not floored and start >= 0:
+				var run: Vector2i = Vector2i(start, x)
+				runs[run] = open.get(run, z)
+				start = -1
+		for run: Vector2i in open:
+			if not runs.has(run):
+				var size: Vector3 = Vector3(run.y - run.x, floor_thickness, z - open[run])
+				var centre_at: Vector3 = Vector3(run.x + size.x * 0.5,
+						level * LEVEL_HEIGHT - floor_thickness * 0.5, open[run] + size.z * 0.5)
+				_take(to_world * Transform3D(Basis.IDENTITY, centre_at), size, LAYER_SOLID)
+		open = runs
+
+
+func _build_objects(grid: BuildGrid, to_world: Transform3D, level: int, low: Vector2i, high: Vector2i) -> void:
+	var area: Rect2i = Rect2i(low, high - low + Vector2i.ONE)
+	for object: PlacedObject in grid.get_objects_in(level, area):
+		var def: ObjectDef = _world.defs.get(object.def_id)
+		if def == null:
+			continue
+		var cells: Rect2i = object.footprint()
+		var size: Vector3 = Vector3(cells.size.x, def.height, cells.size.y)
+		var centre_at: Vector3 = Vector3(cells.position.x + cells.size.x * 0.5,
+				level * LEVEL_HEIGHT + def.height * 0.5, cells.position.y + cells.size.y * 0.5)
+		var layer: int = LAYER_TARGET
+		if def.blocks_walking:
+			layer |= LAYER_SOLID
+		var body: StaticBody3D = _take(to_world * Transform3D(Basis.IDENTITY, centre_at), size, layer)
+		body.set_meta(&"grid_id", object.grid_id)
+		body.set_meta(&"object_id", object.id)
+
+
+func _add_wall(to_world: Transform3D, level: int, side: int, line: int, start: int, end: int,
+		bottom: float) -> void:
+	var length: float = end - start
+	var height: float = LEVEL_HEIGHT - bottom
+	var y: float = level * LEVEL_HEIGHT + bottom + height * 0.5
+	var size: Vector3 = Vector3(length, height, wall_thickness)
+	var centre_at: Vector3 = Vector3(start + length * 0.5, y, line)
+	if side == 1:
+		size = Vector3(wall_thickness, height, length)
+		centre_at = Vector3(line, y, start + length * 0.5)
+	_take(to_world * Transform3D(Basis.IDENTITY, centre_at), size, LAYER_SOLID)
+
+
+func _take(at: Transform3D, size: Vector3, layer: int) -> StaticBody3D:
+	if _used == _bodies.size():
+		var created: StaticBody3D = StaticBody3D.new()
+		created.collision_mask = 0
+		var created_shape: CollisionShape3D = CollisionShape3D.new()
+		created_shape.shape = BoxShape3D.new()
+		created.add_child(created_shape)
+		add_child(created)
+		_bodies.append(created)
+	var body: StaticBody3D = _bodies[_used]
+	_used += 1
+	var shape: CollisionShape3D = body.get_child(0) as CollisionShape3D
+	(shape.shape as BoxShape3D).size = size
+	shape.disabled = false
+	body.global_transform = at
+	body.collision_layer = layer
+	body.remove_meta(&"grid_id")
+	body.remove_meta(&"object_id")
+	return body

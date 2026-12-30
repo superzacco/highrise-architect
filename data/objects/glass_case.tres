@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ObjectDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/object_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"glass_case"
+display_name = "Locked Glass Case"
+description = "Trust, viewed through glass."
+category = &"display"
+size = Vector2i(2, 1)
+height = 1.2
+price = 50000
+blocks_walking = true
+color = Color(0.75, 0.65, 0.3, 1)

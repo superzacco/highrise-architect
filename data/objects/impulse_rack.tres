@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ObjectDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/object_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"impulse_rack"
+display_name = "Impulse Rack"
+description = "Regrets, within arm's reach."
+category = &"display"
+size = Vector2i(1, 1)
+height = 1.3
+price = 8000
+blocks_walking = true
+color = Color(0.6, 0.25, 0.75, 1)

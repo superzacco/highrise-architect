@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ObjectDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/object_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"coffee_machine"
+display_name = "Coffee Machine"
+description = "Morale, one paper cup at a time."
+category = &"display"
+size = Vector2i(1, 1)
+height = 1.6
+price = 45000
+blocks_walking = true
+color = Color(0.3, 0.2, 0.15, 1)

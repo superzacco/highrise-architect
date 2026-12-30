@@ -1,0 +1,36 @@
+#!/bin/bash
+# Tests a private copy of the project, so it never disturbs an open Godot editor or another agent.
+# Usage: dev/check.sh <your-name>      Example: dev/check.sh sim
+# Runs the import, then every test and the smoke test at the same time.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+GODOT="$ROOT/../Godot_v4.8-beta2_win64.exe"
+COPY="${TEMP:-/tmp}/highrise-check/${1:?give a name for your private copy}"
+mkdir -p "$COPY"
+find "$COPY" -mindepth 1 -maxdepth 1 ! -name .godot -exec rm -rf {} +
+tar -C "$ROOT" --exclude=./.godot --exclude=./.git --exclude=./.claude --exclude=./docs -cf - . | tar -C "$COPY" -xf -
+cd "$COPY" || exit 1
+
+# run <label> <arguments>: starts Godot in the background, logging to <label>.log
+LABELS=(); PIDS=()
+run() {
+	local label="$1"; shift
+	timeout 60 "$GODOT" --headless --fixed-fps 60 --path . "$@" > "$label.log" 2>&1 &
+	LABELS+=("$label"); PIDS+=($!)
+}
+
+timeout 60 "$GODOT" --headless --path . --import > import.log 2>&1
+run sim --script res://tests/run_tests.gd
+run movement res://view/player/movement_test.tscn
+run building res://tools/build_tool_test.tscn
+run smoke res://view/game.tscn --quit-after 300
+
+FAIL=0
+for i in "${!PIDS[@]}"; do
+	label="${LABELS[$i]}"
+	if wait "${PIDS[$i]}"; then echo "ok    $label"; else echo "FAIL  $label"; tail -30 "$label.log"; FAIL=1; fi
+	grep -E '^FAIL|passed' "$label.log" | head -20
+done
+if grep -HE 'ERROR|Parse Error|WARNING: .*leaked' ./*.log | sort | uniq -c | head -30 | grep .; then FAIL=1; fi
+[ "$FAIL" = 0 ] && echo "ALL OK" || echo "PROBLEMS FOUND (logs in $COPY)"
+exit $FAIL

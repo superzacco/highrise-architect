@@ -1,0 +1,85 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://view/player/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://view/player/interaction.gd" id="2_interaction"]
+[ext_resource type="Script" path="res://view/player/player_colliders.gd" id="3_colliders"]
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_slick"]
+friction = 0.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_suit"]
+albedo_color = Color(0.9, 0.45, 0.1, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_skin"]
+albedo_color = Color(0.95, 0.76, 0.6, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_front"]
+albedo_color = Color(0.15, 0.15, 0.2, 1)
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_body"]
+material = SubResource("StandardMaterial3D_suit")
+radius = 0.28
+height = 1.44
+radial_segments = 8
+rings = 2
+
+[sub_resource type="SphereMesh" id="SphereMesh_head"]
+material = SubResource("StandardMaterial3D_skin")
+radius = 0.19
+height = 0.38
+radial_segments = 8
+rings = 4
+
+[sub_resource type="BoxMesh" id="BoxMesh_front"]
+material = SubResource("StandardMaterial3D_front")
+size = Vector3(0.22, 0.08, 0.14)
+
+[node name="Player" type="RigidBody3D" node_paths=PackedStringArray("camera", "interaction", "collider", "visual", "colliders")]
+collision_layer = 4
+collision_mask = 1
+axis_lock_angular_x = true
+axis_lock_angular_y = true
+axis_lock_angular_z = true
+physics_material_override = SubResource("PhysicsMaterial_slick")
+can_sleep = false
+continuous_cd = true
+linear_damp_mode = 1
+angular_damp_mode = 1
+script = ExtResource("1_player")
+camera = NodePath("EyeCamera")
+interaction = NodePath("Interaction")
+collider = NodePath("Hull")
+visual = NodePath("Visual")
+colliders = NodePath("Colliders")
+
+[node name="Hull" type="CollisionShape3D" parent="."]
+
+[node name="EyeCamera" type="Camera3D" parent="."]
+physics_interpolation_mode = 2
+top_level = true
+fov = 90.0
+near = 0.05
+far = 2000.0
+
+[node name="Visual" type="Node3D" parent="."]
+physics_interpolation_mode = 2
+top_level = true
+
+[node name="Body" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+mesh = SubResource("CapsuleMesh_body")
+
+[node name="Head" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.61, 0)
+mesh = SubResource("SphereMesh_head")
+
+[node name="Front" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, -0.19)
+mesh = SubResource("BoxMesh_front")
+
+[node name="Interaction" type="Node3D" parent="."]
+script = ExtResource("2_interaction")
+
+[node name="Colliders" type="Node3D" parent="."]
+top_level = true
+script = ExtResource("3_colliders")
