@@ -22,6 +22,9 @@ const UNKNOWN_ITEM := "Unknown item"
 const NO_GRID := "No such grid"
 const IN_THE_WAY_YOURSELF := "You're standing there"
 const BELOW_GROUND := "Can't build below ground"
+const NO_OPENINGS_HERE := "That wall can't hold a door or window"
+const DEFAULT_WALL := StructureDef.DEFAULT_WALL
+const DEFAULT_FLOOR := StructureDef.DEFAULT_FLOOR
 
 
 class Plan:
@@ -34,8 +37,15 @@ class Plan:
 	var drop_floors: Array[Vector2i] = []
 	var drop_walls: Array[Vector3i] = []
 	var drop_objects: Array[PlacedObject] = []
-	var opening_edge: Vector3i
-	var opening: BuildGrid.EdgeKind = BuildGrid.EdgeKind.NONE
+	## Types of the floors in add_floors, and of the walls in add_walls and swap_walls.
+	var floor_id: StringName
+	var wall_id: StringName
+	## Existing walls that change type.
+	var swap_walls: Array[Vector3i] = []
+	## Edges of replaced openings, which turn back into plain wall before the new one goes in.
+	var clear_openings: Array[Vector3i] = []
+	var opening_edges: Array[Vector3i] = []
+	var opening: StructureDef
 	var new_object: PlacedObject
 	var moved: PlacedObject
 	var to_level: int = 0
@@ -47,6 +57,7 @@ var _grids: Array[BuildGrid]
 var _money: Money
 var _clock: Clock
 var _defs: Dictionary[StringName, ObjectDef]
+var _structures: Dictionary[StringName, StructureDef]
 var _next_object_id: int = 1
 ## Where the owner stands, unknown until set_owner_spot().
 var _has_owner_spot: bool = false
@@ -55,45 +66,69 @@ var _owner_level: int = 0
 var _owner_point: Vector2
 
 
-func _init(grids: Array[BuildGrid], money: Money, clock: Clock, defs: Dictionary[StringName, ObjectDef]) -> void:
+func _init(grids: Array[BuildGrid], money: Money, clock: Clock, defs: Dictionary[StringName, ObjectDef],
+		structures: Dictionary[StringName, StructureDef]) -> void:
+	_structures = structures
 	_grids = grids
 	_money = money
 	_clock = clock
 	_defs = defs
 
 
-## Floor over the area plus walls around it. Only missing parts are built and charged.
-func place_room(grid_id: int, level: int, area: Rect2i) -> BuildCheck:
-	return _apply(_plan_area(grid_id, level, area, true))
+## Floor over the area plus walls around it. Only missing parts are built and charged; nothing that
+## exists changes type.
+func place_room(grid_id: int, level: int, area: Rect2i, wall_id: StringName = DEFAULT_WALL,
+		floor_id: StringName = DEFAULT_FLOOR) -> BuildCheck:
+	return _apply(_plan_area(grid_id, level, area, true, wall_id, floor_id))
 
 
-func check_place_room(grid_id: int, level: int, area: Rect2i) -> BuildCheck:
-	return _plan_area(grid_id, level, area, true).result
+func check_place_room(grid_id: int, level: int, area: Rect2i, wall_id: StringName = DEFAULT_WALL,
+		floor_id: StringName = DEFAULT_FLOOR) -> BuildCheck:
+	return _plan_area(grid_id, level, area, true, wall_id, floor_id).result
 
 
-func place_floor(grid_id: int, level: int, area: Rect2i) -> BuildCheck:
-	return _apply(_plan_area(grid_id, level, area, false))
+## Floor of this type over the area. Floor of another type is swapped, refunding the old.
+func place_floor(grid_id: int, level: int, area: Rect2i, floor_id: StringName = DEFAULT_FLOOR) -> BuildCheck:
+	return _apply(_plan_area(grid_id, level, area, false, DEFAULT_WALL, floor_id))
 
 
-func check_place_floor(grid_id: int, level: int, area: Rect2i) -> BuildCheck:
-	return _plan_area(grid_id, level, area, false).result
+func check_place_floor(grid_id: int, level: int, area: Rect2i, floor_id: StringName = DEFAULT_FLOOR) -> BuildCheck:
+	return _plan_area(grid_id, level, area, false, DEFAULT_WALL, floor_id).result
 
 
-func place_walls(grid_id: int, level: int, edges: Array[Vector3i]) -> BuildCheck:
-	return _apply(_plan_walls(grid_id, level, edges))
+## Walls of this type along the edges. Walls of another type are swapped, keeping their doors and
+## windows; ones with an opening the new type can't hold are left as they are.
+func place_walls(grid_id: int, level: int, edges: Array[Vector3i], wall_id: StringName = DEFAULT_WALL) -> BuildCheck:
+	return _apply(_plan_walls(grid_id, level, edges, wall_id))
 
 
-func check_place_walls(grid_id: int, level: int, edges: Array[Vector3i]) -> BuildCheck:
-	return _plan_walls(grid_id, level, edges).result
+func check_place_walls(grid_id: int, level: int, edges: Array[Vector3i],
+		wall_id: StringName = DEFAULT_WALL) -> BuildCheck:
+	return _plan_walls(grid_id, level, edges, wall_id).result
 
 
-## Puts a door or window in a wall. Swapping one for the other refunds the old one.
+## Puts a door or window of this type in existing wall, starting at first and running toward +x or +y.
+## Doors and windows it touches are replaced whole and refunded.
+func place_opening_type(grid_id: int, level: int, first: Vector3i, def_id: StringName) -> BuildCheck:
+	return _apply(_plan_opening(grid_id, level, first, def_id))
+
+
+func check_place_opening_type(grid_id: int, level: int, first: Vector3i, def_id: StringName) -> BuildCheck:
+	return _plan_opening(grid_id, level, first, def_id).result
+
+
+## The plain door or window.
 func place_opening(grid_id: int, level: int, edge: Vector3i, kind: BuildGrid.EdgeKind) -> BuildCheck:
-	return _apply(_plan_opening(grid_id, level, edge, kind))
+	return _apply(_plan_opening(grid_id, level, edge, _plain_opening(kind)))
 
 
 func check_place_opening(grid_id: int, level: int, edge: Vector3i, kind: BuildGrid.EdgeKind) -> BuildCheck:
-	return _plan_opening(grid_id, level, edge, kind).result
+	return _plan_opening(grid_id, level, edge, _plain_opening(kind)).result
+
+
+## The edges an opening of this width would cover.
+static func opening_edges(first: Vector3i, width: int) -> Array[Vector3i]:
+	return Edges.run(first, width)
 
 
 func place_object(grid_id: int, level: int, def_id: StringName, cell: Vector2i, rotation: int) -> BuildCheck:
@@ -165,36 +200,56 @@ func add_starting_object(grid_id: int, level: int, def_id: StringName, cell: Vec
 	grid.write_object(object)
 
 
-func _plan_area(grid_id: int, level: int, area: Rect2i, with_walls: bool) -> Plan:
+func _plan_area(grid_id: int, level: int, area: Rect2i, with_walls: bool, wall_id: StringName,
+		floor_id: StringName) -> Plan:
 	var plan: Plan = _start(grid_id, level)
 	if not plan.result.ok:
 		return plan
+	var floor_def: StructureDef = _structure(floor_id, StructureDef.Kind.FLOOR)
+	var wall_def: StructureDef = _structure(wall_id, StructureDef.Kind.WALL)
+	if floor_def == null or (with_walls and wall_def == null):
+		return _refuse(plan, UNKNOWN_ITEM)
 	if area.size.x <= 0 or area.size.y <= 0:
 		return _refuse(plan, NOTHING_SELECTED)
 	if not _owns_area(plan.grid, area):
 		return _refuse(plan, NOT_YOURS)
+	plan.floor_id = floor_id
+	plan.wall_id = wall_id
+	var cost: int = 0
 	for y: int in range(area.position.y, area.end.y):
 		for x: int in range(area.position.x, area.end.x):
-			if plan.grid.get_floor(level, Vector2i(x, y)) == BuildGrid.FloorKind.NONE:
-				plan.add_floors.append(Vector2i(x, y))
+			var cell := Vector2i(x, y)
+			var there: StringName = plan.grid.get_floor_id(level, cell)
+			# A room only fills in what is missing.
+			if there == floor_id or (with_walls and there != &""):
+				continue
+			plan.add_floors.append(cell)
+			cost += floor_def.price
+			if there != &"":
+				cost -= _refund(_structures[there].price, plan.grid.floor_tick(level, cell))
 	if with_walls:
 		for edge: Vector3i in Edges.border(area):
 			if plan.grid.get_edge(level, edge) != BuildGrid.EdgeKind.NONE:
 				continue
-			if _splits_object(plan.grid, level, edge):
-				return _refuse(plan, OBJECT_IN_WAY)
-			if _wall_hits_someone(plan.grid, level, edge):
-				return _refuse(plan, IN_THE_WAY_YOURSELF)
+			var problem: String = _new_wall_problem(plan.grid, level, edge)
+			if problem != "":
+				return _refuse(plan, problem)
 			plan.add_walls.append(edge)
-	return _price(plan, plan.add_floors.size() * BuildPrices.FLOOR + plan.add_walls.size() * BuildPrices.WALL)
+		cost += plan.add_walls.size() * wall_def.price
+	return _price(plan, cost)
 
 
-func _plan_walls(grid_id: int, level: int, edges: Array[Vector3i]) -> Plan:
+func _plan_walls(grid_id: int, level: int, edges: Array[Vector3i], wall_id: StringName) -> Plan:
 	var plan: Plan = _start(grid_id, level)
 	if not plan.result.ok:
 		return plan
+	var wall_def: StructureDef = _structure(wall_id, StructureDef.Kind.WALL)
+	if wall_def == null:
+		return _refuse(plan, UNKNOWN_ITEM)
 	if edges.is_empty():
 		return _refuse(plan, NOTHING_SELECTED)
+	plan.wall_id = wall_id
+	var cost: int = 0
 	var seen: Dictionary[Vector3i, bool] = {}
 	for edge: Vector3i in edges:
 		if seen.has(edge):
@@ -202,34 +257,63 @@ func _plan_walls(grid_id: int, level: int, edges: Array[Vector3i]) -> Plan:
 		seen[edge] = true
 		if not _owns_edge(plan.grid, edge):
 			return _refuse(plan, NOT_YOURS)
-		if plan.grid.get_edge(level, edge) != BuildGrid.EdgeKind.NONE:
+		var there: StringName = plan.grid.get_wall_id(level, edge)
+		if there == wall_id:
 			continue
-		if _splits_object(plan.grid, level, edge):
-			return _refuse(plan, OBJECT_IN_WAY)
-		if _wall_hits_someone(plan.grid, level, edge):
-			return _refuse(plan, IN_THE_WAY_YOURSELF)
-		plan.add_walls.append(edge)
-	return _price(plan, plan.add_walls.size() * BuildPrices.WALL)
+		if there == &"":
+			var problem: String = _new_wall_problem(plan.grid, level, edge)
+			if problem != "":
+				return _refuse(plan, problem)
+			plan.add_walls.append(edge)
+			cost += wall_def.price
+			continue
+		if not wall_def.holds_openings and plan.grid.get_opening(level, edge) != null:
+			continue
+		plan.swap_walls.append(edge)
+		cost += wall_def.price - _refund(_structures[there].price, plan.grid.wall_tick(level, edge))
+	return _price(plan, cost)
 
 
-func _plan_opening(grid_id: int, level: int, edge: Vector3i, kind: BuildGrid.EdgeKind) -> Plan:
+func _plan_opening(grid_id: int, level: int, first: Vector3i, def_id: StringName) -> Plan:
 	var plan: Plan = _start(grid_id, level)
 	if not plan.result.ok:
 		return plan
-	if kind != BuildGrid.EdgeKind.DOOR and kind != BuildGrid.EdgeKind.WINDOW:
+	var def: StructureDef = _structures.get(def_id)
+	if def == null or (def.kind != StructureDef.Kind.DOOR and def.kind != StructureDef.Kind.WINDOW):
 		return _refuse(plan, NOT_AN_OPENING)
-	if not _owns_edge(plan.grid, edge):
-		return _refuse(plan, NOT_YOURS)
-	var current: BuildGrid.EdgeKind = plan.grid.get_edge(level, edge)
-	if current == BuildGrid.EdgeKind.NONE:
-		return _refuse(plan, NEEDS_WALL)
-	if current == kind:
+	var edges: Array[Vector3i] = Edges.run(first, def.width)
+	for edge: Vector3i in edges:
+		if not _owns_edge(plan.grid, edge):
+			return _refuse(plan, NOT_YOURS)
+	for edge: Vector3i in edges:
+		var wall: StringName = plan.grid.get_wall_id(level, edge)
+		if wall == &"":
+			return _refuse(plan, NEEDS_WALL)
+		if not _structures[wall].holds_openings:
+			return _refuse(plan, NO_OPENINGS_HERE)
+	var there: GridOpening = plan.grid.get_opening(level, first)
+	if there != null and there.def_id == def_id and there.first == first:
 		return plan
-	plan.opening_edge = edge
-	plan.opening = kind
-	var cost: int = _opening_price(kind)
-	if current != BuildGrid.EdgeKind.WALL:
-		cost -= _refund(_opening_price(current), plan.grid.opening_tick(level, edge))
+	if _side_wall_between(plan.grid, level, edges):
+		return _refuse(plan, WALL_IN_WAY)
+
+	var cost: int = def.price
+	var replaced: Dictionary[Vector3i, bool] = {}
+	for edge: Vector3i in edges:
+		var old: GridOpening = plan.grid.get_opening(level, edge)
+		if old == null or replaced.has(old.first):
+			continue
+		replaced[old.first] = true
+		cost -= _refund(_structures[old.def_id].price, plan.grid.opening_tick(level, old.first))
+		plan.clear_openings.append_array(old.edges())
+	# A doorway that turns into wall or window must not close on the owner.
+	for edge: Vector3i in plan.clear_openings:
+		var stays_open: bool = def.kind == StructureDef.Kind.DOOR and edges.has(edge)
+		if (not stays_open and plan.grid.get_edge(level, edge) == BuildGrid.EdgeKind.DOOR
+				and _wall_hits_someone(plan.grid, level, edge)):
+			return _refuse(plan, IN_THE_WAY_YOURSELF)
+	plan.opening_edges = edges
+	plan.opening = def
 	return _price(plan, cost)
 
 
@@ -294,15 +378,9 @@ func _plan_remove_edges(grid_id: int, level: int, edges: Array[Vector3i]) -> Pla
 	var seen: Dictionary[Vector3i, bool] = {}
 	var refund: int = 0
 	for edge: Vector3i in edges:
-		if seen.has(edge):
-			continue
-		seen[edge] = true
 		if not _owns_edge(plan.grid, edge):
 			return _refuse(plan, NOT_YOURS)
-		if plan.grid.get_edge(level, edge) == BuildGrid.EdgeKind.NONE:
-			continue
-		plan.drop_walls.append(edge)
-		refund += _edge_refund(plan.grid, level, edge)
+		refund += _take_wall(plan, edge, seen)
 	if plan.drop_walls.is_empty():
 		return _refuse(plan, NOTHING_TO_REMOVE)
 	return _price(plan, -refund)
@@ -323,18 +401,37 @@ func _plan_bulldoze(grid_id: int, level: int, area: Rect2i) -> Plan:
 	for y: int in range(area.position.y, area.end.y):
 		for x: int in range(area.position.x, area.end.x):
 			var cell := Vector2i(x, y)
-			if plan.grid.get_floor(level, cell) != BuildGrid.FloorKind.NONE:
+			var there: StringName = plan.grid.get_floor_id(level, cell)
+			if there != &"":
 				plan.drop_floors.append(cell)
-				refund += _refund(BuildPrices.FLOOR, plan.grid.floor_tick(level, cell))
+				refund += _refund(_structures[there].price, plan.grid.floor_tick(level, cell))
 	var edges: Array[Vector3i] = Edges.border(area)
 	edges.append_array(Edges.inside(area))
+	var seen: Dictionary[Vector3i, bool] = {}
 	for edge: Vector3i in edges:
-		if plan.grid.get_edge(level, edge) != BuildGrid.EdgeKind.NONE:
-			plan.drop_walls.append(edge)
-			refund += _edge_refund(plan.grid, level, edge)
+		refund += _take_wall(plan, edge, seen)
 	if plan.drop_objects.is_empty() and plan.drop_floors.is_empty() and plan.drop_walls.is_empty():
 		return _refuse(plan, NOTHING_TO_REMOVE)
 	return _price(plan, -refund)
+
+
+## Plans the removal of the wall here, with the whole of any opening in it, and returns the refund.
+## The wall and the opening are each refunded by their own age.
+func _take_wall(plan: Plan, edge: Vector3i, seen: Dictionary[Vector3i, bool]) -> int:
+	if seen.has(edge) or plan.grid.get_edge(plan.level, edge) == BuildGrid.EdgeKind.NONE:
+		return 0
+	var total: int = 0
+	var edges: Array[Vector3i] = [edge]
+	var opening: GridOpening = plan.grid.get_opening(plan.level, edge)
+	if opening != null:
+		edges = opening.edges()
+		total += _refund(_structures[opening.def_id].price, plan.grid.opening_tick(plan.level, opening.first))
+	for part: Vector3i in edges:
+		seen[part] = true
+		plan.drop_walls.append(part)
+		var wall: StructureDef = _structures[plan.grid.get_wall_id(plan.level, part)]
+		total += _refund(wall.price, plan.grid.wall_tick(plan.level, part))
+	return total
 
 
 ## Carries out an accepted plan, settles the money, then reports what changed.
@@ -357,13 +454,22 @@ func _apply(plan: Plan) -> BuildCheck:
 		grid.write_floor(level, cell, BuildGrid.FloorKind.NONE, 0)
 	for cell: Vector2i in plan.add_floors:
 		_touch(dirty, level, Rect2i(cell, Vector2i.ONE))
-		grid.write_floor(level, cell, BuildGrid.FloorKind.BASIC, now)
+		grid.write_floor(level, cell, BuildGrid.FloorKind.BASIC, now, plan.floor_id)
 	for edge: Vector3i in plan.add_walls:
 		_touch_edge(dirty, level, edge)
-		grid.write_wall(level, edge, BuildGrid.EdgeKind.WALL, now)
-	if plan.opening != BuildGrid.EdgeKind.NONE:
-		_touch_edge(dirty, level, plan.opening_edge)
-		grid.write_opening(level, plan.opening_edge, plan.opening, now)
+		grid.write_wall(level, edge, BuildGrid.EdgeKind.WALL, now, plan.wall_id)
+	for edge: Vector3i in plan.swap_walls:
+		_touch_edge(dirty, level, edge)
+		grid.write_wall_type(level, edge, plan.wall_id, now)
+	for edge: Vector3i in plan.clear_openings:
+		_touch_edge(dirty, level, edge)
+		grid.write_opening(level, edge, BuildGrid.EdgeKind.WALL, now)
+	if plan.opening != null:
+		var kind: BuildGrid.EdgeKind = (BuildGrid.EdgeKind.DOOR if plan.opening.kind == StructureDef.Kind.DOOR
+				else BuildGrid.EdgeKind.WINDOW)
+		for i: int in plan.opening_edges.size():
+			_touch_edge(dirty, level, plan.opening_edges[i])
+			grid.write_opening(level, plan.opening_edges[i], kind, now, plan.opening.id, i)
 	if plan.new_object != null:
 		plan.new_object.id = _next_object_id
 		_next_object_id += 1
@@ -490,8 +596,52 @@ func _wall_hits_someone(grid: BuildGrid, level: int, edge: Vector3i) -> bool:
 	return _someone_touches(grid.id, level, line, SimTuning.WALL_THICKNESS / 2.0)
 
 
-func _opening_price(kind: BuildGrid.EdgeKind) -> int:
-	return BuildPrices.DOOR if kind == BuildGrid.EdgeKind.DOOR else BuildPrices.WINDOW
+## The type with this id, or null if there is none of that kind.
+func _structure(def_id: StringName, kind: StructureDef.Kind) -> StructureDef:
+	var def: StructureDef = _structures.get(def_id)
+	return def if def != null and def.kind == kind else null
+
+
+func _plain_opening(kind: BuildGrid.EdgeKind) -> StringName:
+	match kind:
+		BuildGrid.EdgeKind.DOOR:
+			return &"door"
+		BuildGrid.EdgeKind.WINDOW:
+			return &"window"
+	return &""
+
+
+## Why a wall can't go on this empty edge, or "".
+func _new_wall_problem(grid: BuildGrid, level: int, edge: Vector3i) -> String:
+	if _splits_object(grid, level, edge):
+		return OBJECT_IN_WAY
+	if _wall_hits_someone(grid, level, edge):
+		return IN_THE_WAY_YOURSELF
+	if _meets_wide_opening(grid, level, edge):
+		return WALL_IN_WAY
+	return ""
+
+
+## True if a wall here would end on a wide opening, between two of its edges.
+func _meets_wide_opening(grid: BuildGrid, level: int, edge: Vector3i) -> bool:
+	var other: int = Edges.WEST if edge.z == Edges.NORTH else Edges.NORTH
+	for end: Vector3i in Edges.run(edge, 2):
+		if grid.opening_offset(level, Vector3i(end.x, end.y, other)) > 0:
+			return true
+	return false
+
+
+## True if a wall meets an opening over these edges between two of them.
+func _side_wall_between(grid: BuildGrid, level: int, edges: Array[Vector3i]) -> bool:
+	var other: int = Edges.WEST if edges[0].z == Edges.NORTH else Edges.NORTH
+	# One edge further along the side wall's own direction.
+	var across: Vector3i = Vector3i(0, 1, 0) if other == Edges.WEST else Vector3i(1, 0, 0)
+	for i: int in range(1, edges.size()):
+		var after := Vector3i(edges[i].x, edges[i].y, other)
+		if (grid.get_edge(level, after) != BuildGrid.EdgeKind.NONE
+				or grid.get_edge(level, after - across) != BuildGrid.EdgeKind.NONE):
+			return true
+	return false
 
 
 ## Full price up to FULL_REFUND_MINUTES after buying, then a share of it, rounded down.
@@ -500,15 +650,6 @@ func _refund(price_paid: int, placed_tick: int) -> int:
 	if age_minutes <= BuildPrices.FULL_REFUND_MINUTES + 0.001:
 		return price_paid
 	return floori(price_paid * BuildPrices.LATE_REFUND)
-
-
-## The wall and any opening in it, each by its own age.
-func _edge_refund(grid: BuildGrid, level: int, edge: Vector3i) -> int:
-	var total: int = _refund(BuildPrices.WALL, grid.wall_tick(level, edge))
-	var kind: BuildGrid.EdgeKind = grid.get_edge(level, edge)
-	if kind == BuildGrid.EdgeKind.DOOR or kind == BuildGrid.EdgeKind.WINDOW:
-		total += _refund(_opening_price(kind), grid.opening_tick(level, edge))
-	return total
 
 
 func _touch(dirty: Dictionary[int, Rect2i], level: int, area: Rect2i) -> void:

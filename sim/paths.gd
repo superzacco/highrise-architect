@@ -70,6 +70,10 @@ class Level:
 	## Cells whose region may be wrong.
 	var relabel: Dictionary[int, bool] = {}
 	var fields: Dictionary[Array, Field] = {}
+	## Whether staff doors are open in this copy of the level.
+	var staff: bool = false
+	## Cells with a staff door on their north or west edge, as door bits. Kept by the public copy only.
+	var staff_doors: Dictionary[int, int] = {}
 
 
 class Field:
@@ -92,7 +96,9 @@ var repair_limit: int = 16
 
 var _grids: Array[BuildGrid]
 var _defs: Dictionary[StringName, ObjectDef]
-var _levels: Dictionary[Vector2i, Level] = {}
+## Keyed by grid id, level and 1 for staff. A level with a staff door has a second copy for staff,
+## made when first asked; without one, everyone shares the public copy.
+var _levels: Dictionary[Vector3i, Level] = {}
 var _field_count: int = 0
 var _use_counter: int = 0
 ## For each move mask, its directions in the order a path prefers them.
@@ -115,12 +121,14 @@ func is_walkable(grid_id: int, level: int, cell: Vector2i) -> bool:
 	return state != null and _inside(state, cell) and state.walkable[cell.y * state.width + cell.x] != 0
 
 
+## Staff doors are closed unless staff is true, here and in can_reach() and distance().
 ## Cell centers in grid-local meters, from the next cell to the nearest reachable goal. Empty when
 ## already there or unreachable. From a cell that isn't walkable, it first leads to the nearest one
 ## that is, step by step around walls.
-func find_path(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i]) -> PackedVector2Array:
+func find_path(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i],
+		staff: bool = false) -> PackedVector2Array:
 	var path := PackedVector2Array()
-	var state: Level = _state(grid_id, level)
+	var state: Level = _state(grid_id, level, staff)
 	if state == null or not _inside(state, from):
 		return path
 	var field: Field = _field(state, goals)
@@ -146,8 +154,8 @@ func find_path(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i])
 
 
 ## Whether any goal can be walked to. Much cheaper than find_path, as it only compares components.
-func can_reach(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i]) -> bool:
-	var state: Level = _state(grid_id, level)
+func can_reach(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i], staff: bool = false) -> bool:
+	var state: Level = _state(grid_id, level, staff)
 	if state == null or not _inside(state, from):
 		return false
 	var at: int = from.y * state.width + from.x
@@ -166,8 +174,8 @@ func can_reach(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i])
 
 
 ## Walking meters to the nearest goal, INF when unreachable.
-func distance(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i]) -> float:
-	var state: Level = _state(grid_id, level)
+func distance(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i], staff: bool = false) -> float:
+	var state: Level = _state(grid_id, level, staff)
 	if state == null or not _inside(state, from):
 		return INF
 	var field: Field = _field(state, goals)
@@ -189,9 +197,10 @@ func distance(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i]) 
 
 
 ## Walkable cells to use the object from: in front of it, or on any side if the front has none.
-func stand_cells(grid_id: int, object: PlacedObject) -> Array[Vector2i]:
+## A staff door counts as a wall unless staff is true.
+func stand_cells(grid_id: int, object: PlacedObject, staff: bool = false) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	var state: Level = _state(grid_id, object.level)
+	var state: Level = _state(grid_id, object.level, staff)
 	if state == null:
 		return result
 	# Quarter turns are clockwise from above, and the unturned front faces +Z, which is +y here.
@@ -205,7 +214,7 @@ func stand_cells(grid_id: int, object: PlacedObject) -> Array[Vector2i]:
 
 
 ## Goes up with any change that can affect walking on this level. A path taken at an older version
-## may run into something, so its holder should ask again.
+## may run into something, so its holder should ask again. One number for staff and public alike.
 func version(grid_id: int, level: int) -> int:
 	var state: Level = _state(grid_id, level)
 	return 0 if state == null else state.version
@@ -220,8 +229,9 @@ func _add_side(state: Level, rect: Rect2i, side: Vector2i, into: Array[Vector2i]
 		var outer: Vector2i = inner + side
 		if not _inside(state, outer) or state.walkable[outer.y * state.width + outer.x] == 0:
 			continue
-		var kind: BuildGrid.EdgeKind = state.grid.get_edge(state.level, Edges.between(inner, outer))
-		if kind == BuildGrid.EdgeKind.NONE or kind == BuildGrid.EdgeKind.DOOR:
+		var edge: Vector3i = Edges.between(inner, outer)
+		var blocks: int = NORTH_BLOCKS if edge.z == Edges.NORTH else WEST_BLOCKS
+		if not state.edges[edge.y * state.width + edge.x] & blocks:
 			into.append(outer)
 
 
@@ -229,23 +239,29 @@ func _inside(state: Level, cell: Vector2i) -> bool:
 	return cell.x >= 0 and cell.y >= 0 and cell.x < state.width and cell.y < state.height
 
 
-func _state(grid_id: int, level: int) -> Level:
-	var state: Level = _levels.get(Vector2i(grid_id, level))
-	if state != null or level < 0:
+func _state(grid_id: int, level: int, staff: bool = false) -> Level:
+	var state: Level = _levels.get(Vector3i(grid_id, level, 0))
+	if state == null:
+		if level < 0:
+			return null
+		for grid: BuildGrid in _grids:
+			if grid.id == grid_id:
+				state = _make_level(grid, level, false)
+				break
+	if not staff or state == null or state.staff_doors.is_empty():
 		return state
-	for grid: BuildGrid in _grids:
-		if grid.id == grid_id:
-			return _make_level(grid, level)
-	return null
+	var own: Level = _levels.get(Vector3i(grid_id, level, 1))
+	return own if own != null else _make_level(state.grid, level, true)
 
 
-func _make_level(grid: BuildGrid, level: int) -> Level:
+func _make_level(grid: BuildGrid, level: int, staff: bool) -> Level:
 	var listener: Callable = _on_grid_changed.bind(grid.id)
 	if not grid.changed_first.is_connected(listener):
 		grid.changed_first.connect(listener)
 	var state := Level.new()
 	state.grid = grid
 	state.level = level
+	state.staff = staff
 	state.width = grid.size.x
 	state.height = grid.size.y
 	var count: int = state.width * state.height
@@ -274,7 +290,7 @@ func _make_level(grid: BuildGrid, level: int) -> Level:
 		state.relabel[i] = true
 	for i: int in count:
 		state.moves[i] = _moves_of(state, i)
-	_levels[Vector2i(grid.id, level)] = state
+	_levels[Vector3i(grid.id, level, int(staff))] = state
 	return state
 
 
@@ -289,17 +305,31 @@ func _read_cell(state: Level, cell: Vector2i) -> void:
 			var def: ObjectDef = _defs.get(grid.get_object(object_id).def_id)
 			open = def != null and not def.blocks_walking
 	var bits: int = 0
+	var staff_doors: int = 0
 	var north: BuildGrid.EdgeKind = grid.get_edge(level, Edges.north(cell))
 	if north == BuildGrid.EdgeKind.DOOR:
-		bits |= NORTH_DOOR
+		if grid.is_staff_only(level, Edges.north(cell)):
+			staff_doors |= NORTH_DOOR
+			bits |= NORTH_DOOR if state.staff else NORTH_BLOCKS
+		else:
+			bits |= NORTH_DOOR
 	elif north != BuildGrid.EdgeKind.NONE:
 		bits |= NORTH_BLOCKS
 	var west: BuildGrid.EdgeKind = grid.get_edge(level, Edges.west(cell))
 	if west == BuildGrid.EdgeKind.DOOR:
-		bits |= WEST_DOOR
+		if grid.is_staff_only(level, Edges.west(cell)):
+			staff_doors |= WEST_DOOR
+			bits |= WEST_DOOR if state.staff else WEST_BLOCKS
+		else:
+			bits |= WEST_DOOR
 	elif west != BuildGrid.EdgeKind.NONE:
 		bits |= WEST_BLOCKS
 	var at: int = cell.y * state.width + cell.x
+	if not state.staff:
+		if staff_doors == 0:
+			state.staff_doors.erase(at)
+		else:
+			state.staff_doors[at] = staff_doors
 	state.walkable[at] = 1 if open else 0
 	state.edges[at] = bits
 
@@ -345,9 +375,28 @@ func _moves_of(state: Level, at: int) -> int:
 
 
 func _on_grid_changed(level: int, area: Rect2i, grid_id: int) -> void:
-	var state: Level = _levels.get(Vector2i(grid_id, level))
-	if state == null:
+	var public: Level = _levels.get(Vector3i(grid_id, level, 0))
+	if public == null:
 		return
+	var doors_before: Dictionary[int, int] = public.staff_doors.duplicate()
+	var changed: bool = _update_level(public, area)
+	# A staff door looks like a wall to the public, so its coming and going only shows here.
+	if public.staff_doors != doors_before:
+		changed = true
+	var key := Vector3i(grid_id, level, 1)
+	var own: Level = _levels.get(key)
+	if own != null:
+		if public.staff_doors.is_empty():
+			_field_count -= own.fields.size()
+			_levels.erase(key)
+		elif _update_level(own, area):
+			changed = true
+	if changed:
+		public.version += 1
+
+
+## Rereads the cells in the area. True if anything about walking changed.
+func _update_level(state: Level, area: Rect2i) -> bool:
 	var bounds := Rect2i(0, 0, state.width, state.height)
 	var direct: Rect2i = area.intersection(bounds)
 	var around: Rect2i = area.grow(1).intersection(bounds)
@@ -374,12 +423,12 @@ func _on_grid_changed(level: int, area: Rect2i, grid_id: int) -> void:
 		regions_changed[at] = true
 	state.relabel.merge(regions_changed)
 	if changed.is_empty():
-		return
-	state.version += 1
+		return false
 	state.edits.append(PackedInt32Array(changed.keys()))
 	if state.edits.size() > EDIT_LOG:
 		state.edits.pop_front()
 		state.first_edit += 1
+	return true
 
 
 ## Refloods the regions that touch changed cells, then rejoins regions across doors.

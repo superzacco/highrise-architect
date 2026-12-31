@@ -11,6 +11,8 @@ var _world: World
 var _rng := RandomNumberGenerator.new()
 var _starts: Array[Vector2i] = []
 var _goal_sets: Array = []
+## Whether every other request comes from staff.
+var _mixed: bool = false
 
 
 func _initialize() -> void:
@@ -37,6 +39,17 @@ func _initialize() -> void:
 	_edit("that wall removed", func() -> BuildCheck: return _world.build.remove_edges(0, 0, aisle))
 	_edit("one crate in an aisle", func() -> BuildCheck: return _world.build.place_object(0, 0, &"crate", Vector2i(23, 18), 0))
 	_edit("a door in a room wall", func() -> BuildCheck: return _world.build.place_opening(0, 0, Edges.south(Vector2i(13, 8)), BuildGrid.EdgeKind.DOOR))
+
+	_edit("a staff door in another room wall", func() -> BuildCheck:
+		return _world.build.place_opening_type(0, 0, Edges.south(Vector2i(19, 8)), &"staff_door"))
+	_mixed = true
+	start = Time.get_ticks_usec()
+	paths.version(0, 0)
+	paths.can_reach(0, 0, _starts[0], _goal_sets[0], true)
+	print("staff copy of the level built: %.2f ms" % _ms(start))
+	_run("staff door, half staff, fields built as asked", PEOPLE)
+	_run("staff door, half staff, warm", PEOPLE)
+	_edit("staff door on the level, one more crate", func() -> BuildCheck: return _world.build.place_object(0, 0, &"crate", Vector2i(23, 21), 0))
 
 	var bytes: int = 0
 	var fields: int = 0
@@ -95,7 +108,7 @@ func _run(label: String, count: int) -> void:
 	for i: int in count:
 		var goals: Array[Vector2i] = _goal_sets[_rng.randi_range(0, DESTINATIONS - 1)]
 		var start: int = Time.get_ticks_usec()
-		var path: PackedVector2Array = _world.paths.find_path(0, 0, _starts[i], goals)
+		var path: PackedVector2Array = _world.paths.find_path(0, 0, _starts[i], goals, _mixed and i % 2 == 1)
 		var took: int = Time.get_ticks_usec() - start
 		total += took
 		tick += took

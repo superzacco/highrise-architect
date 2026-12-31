@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="StructureDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/structure_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"half_wall"
+display_name = "Half Wall"
+kind = 0
+price = 600
+color = Color(0.9, 0.84, 0.72, 1)
+see_through = true
+holds_openings = false
+height = 1.0

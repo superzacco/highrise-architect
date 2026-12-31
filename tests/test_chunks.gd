@@ -10,7 +10,7 @@ func test_building_across_chunk_borders() -> void:
 		var corner := Vector2i(border - 2, border - 2)
 		var room := Rect2i(corner, Vector2i(4, 4))
 		var cost: int = world.build.place_room(0, 0, room).cost
-		eq(cost, 16 * BuildPrices.FLOOR + 16 * BuildPrices.WALL, "room over %d" % border)
+		eq(cost, 16 * floor_price + 16 * wall_price, "room over %d" % border)
 		for edge: Vector3i in Edges.border(room):
 			eq(grid.get_edge(0, edge), BuildGrid.EdgeKind.WALL, "wall %s" % edge)
 		var at := Vector2i(border - 1, border - 1)

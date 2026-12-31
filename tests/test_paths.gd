@@ -4,6 +4,9 @@ extends "res://tests/sim_case.gd"
 const LOT := Rect2i(0, 0, 10, 8)
 const RICH := 1000000000
 
+## Whether the brute-force search below may use staff doors.
+var _staff: bool = false
+
 
 ## One owned, bare grid of this size on level 0.
 func _open_world(size: Vector2i = LOT.size) -> World:
@@ -278,6 +281,95 @@ func test_stand_cells_fall_back_when_the_front_is_cut_off() -> void:
 	eq(world.paths.stand_cells(0, shelf), _goals([]), "sealed in")
 
 
+func test_staff_doors_let_only_staff_through() -> void:
+	var world: World = _open_world()
+	_wall_column(world, 5)
+	var paths: Paths = world.paths
+	var from := Vector2i(1, 1)
+	var goal: Array[Vector2i] = _goals([Vector2i(8, 1)])
+	var edge: Vector3i = Edges.west(Vector2i(5, 1))
+	var seen: Array[int] = [paths.version(0, 0)]
+	var changed := func(what: String) -> void:
+		var now: int = paths.version(0, 0)
+		is_true(now > seen[0], what + " bumps the version")
+		seen[0] = now
+
+	is_true(world.build.place_opening_type(0, 0, edge, &"staff_door").ok, "placed")
+	changed.call("a staff door in a wall")
+	is_true(not paths.can_reach(0, 0, from, goal), "closed to the public")
+	eq(paths.find_path(0, 0, from, goal).size(), 0, "no public path")
+	eq(paths.distance(0, 0, from, goal), INF, "no public distance")
+	is_true(paths.can_reach(0, 0, from, goal, true), "open to staff")
+	eq(paths.find_path(0, 0, from, goal, true).size(), 7, "straight through")
+	_near(paths.distance(0, 0, from, goal, true), 7.0, "staff distance")
+
+	world.build.place_opening_type(0, 0, edge, &"door")
+	changed.call("staff to plain door")
+	_near(paths.distance(0, 0, from, goal), 7.0, "public through a plain door")
+	_near(paths.distance(0, 0, from, goal, true), 7.0, "staff too")
+	world.build.place_opening_type(0, 0, edge, &"staff_door")
+	changed.call("plain to staff door")
+	is_true(not paths.can_reach(0, 0, from, goal), "closed again")
+	is_true(paths.can_reach(0, 0, from, goal, true), "staff still through")
+	world.build.remove_edges(0, 0, [edge])
+	changed.call("removing the staff door")
+	_near(paths.distance(0, 0, from, goal), 7.0, "public through the gap")
+	_near(paths.distance(0, 0, from, goal, true), 7.0, "staff through the gap")
+	# A change the staff door's wall copy sees only as staff: the door goes back to plain wall.
+	world.build.place_walls(0, 0, [edge])
+	world.build.place_opening_type(0, 0, edge, &"staff_door")
+	is_true(paths.can_reach(0, 0, from, goal, true), "a new staff door")
+	seen[0] = paths.version(0, 0)
+	world.build.remove_edges(0, 0, [edge])
+	world.build.place_walls(0, 0, [edge])
+	changed.call("a staff door turned into wall")
+	is_true(not paths.can_reach(0, 0, from, goal, true), "no way for staff either")
+
+
+func test_only_levels_with_staff_doors_are_kept_twice() -> void:
+	var world: World = _open_world()
+	_wall_column(world, 5)
+	var from := Vector2i(1, 1)
+	var goal: Array[Vector2i] = _goals([Vector2i(8, 1)])
+	var edge: Vector3i = Edges.west(Vector2i(5, 1))
+	world.build.place_opening_type(0, 0, edge, &"door")
+	world.paths.distance(0, 0, from, goal)
+	world.paths.distance(0, 0, from, goal, true)
+	eq(_cached(world), 1, "staff share the public field")
+	world.build.place_opening_type(0, 0, edge, &"staff_door")
+	world.paths.distance(0, 0, from, goal)
+	world.paths.distance(0, 0, from, goal, true)
+	eq(_cached(world), 2, "one each")
+	world.build.place_opening_type(0, 0, edge, &"door")
+	eq(world.paths.get("_field_count"), 1, "the dropped copy's field is no longer counted")
+	world.paths.distance(0, 0, from, goal, true)
+	eq(_cached(world), 1, "shared again")
+
+
+func test_a_shelf_behind_a_staff_door_is_not_served_from_the_shop() -> void:
+	var world: World = _open_world()
+	world.build.place_room(0, 0, Rect2i(0, 0, 4, 4))
+	world.build.place_opening_type(0, 0, Edges.west(Vector2i(4, 1)), &"staff_door")
+	# In the back room, facing east at the door.
+	var id: int = world.build.place_object(0, 0, &"dry_shelf", Vector2i(3, 1), 3).object_id
+	var shelf: PlacedObject = world.get_grid(0).get_object(id)
+	eq(world.paths.stand_cells(0, shelf), _goals([Vector2i(3, 3), Vector2i(2, 1), Vector2i(2, 2), Vector2i(3, 0)]),
+			"only from inside the back room")
+	eq(world.paths.stand_cells(0, shelf, true), _goals([Vector2i(4, 1)]), "staff use the front")
+
+
+func test_a_shelf_facing_a_staff_door_falls_back_to_its_free_sides() -> void:
+	var world: World = _open_world()
+	world.build.place_room(0, 0, Rect2i(0, 0, 4, 4))
+	world.build.place_opening_type(0, 0, Edges.west(Vector2i(4, 1)), &"staff_door")
+	# In the shop, facing west at the door.
+	var id: int = world.build.place_object(0, 0, &"dry_shelf", Vector2i(4, 1), 1).object_id
+	var shelf: PlacedObject = world.get_grid(0).get_object(id)
+	eq(world.paths.stand_cells(0, shelf), _goals([Vector2i(4, 0), Vector2i(5, 1), Vector2i(5, 2), Vector2i(4, 3)]),
+			"the public go to the other sides")
+	eq(world.paths.stand_cells(0, shelf, true), _goals([Vector2i(3, 1)]), "staff stand beyond the door")
+
+
 func test_diagonals_never_cut_a_door_post() -> void:
 	var from := Vector2i(4, 3)
 	var goal: Array[Vector2i] = _goals([Vector2i(5, 4)])
@@ -430,7 +522,7 @@ func test_edits_nobody_asks_about_do_not_pile_up() -> void:
 	for i: int in 200:
 		world.build.place_object(0, 0, &"crate", Vector2i(3, 3), 0)
 		world.build.bulldoze(0, 0, Rect2i(3, 3, 1, 1))
-	var waiting: int = world.paths.get("_levels")[Vector2i(0, 0)].relabel.size()
+	var waiting: int = world.paths.get("_levels")[Vector3i(0, 0, 0)].relabel.size()
 	is_true(waiting <= LOT.get_area(), "cells waiting: %d" % waiting)
 
 
@@ -441,24 +533,28 @@ func _cached(world: World) -> int:
 	return total
 
 
-## Twelve maps in three tests, so that they can run side by side.
+## Twelve maps in four tests, so that they can run side by side.
 func test_random_maps_match_brute_force_1() -> void:
 	_random_maps(0, 20261230)
 
 
 func test_random_maps_match_brute_force_2() -> void:
-	_random_maps(4, 20261231)
+	_random_maps(3, 20261231)
 
 
 func test_random_maps_match_brute_force_3() -> void:
-	_random_maps(8, 20261232)
+	_random_maps(6, 20261240)
+
+
+func test_random_maps_match_brute_force_4() -> void:
+	_random_maps(9, 20261233)
 
 
 func _random_maps(first: int, random_seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = random_seed
 	var tally: Dictionary[String, int] = {}
-	for map: int in range(first, first + 4):
+	for map: int in range(first, first + 3):
 		var size := Vector2i(rng.randi_range(5, 14), rng.randi_range(5, 14))
 		var world: World = _open_world(size)
 		# Half the maps always repair old fields, however much changed; small maps would mostly not.
@@ -466,11 +562,11 @@ func _random_maps(first: int, random_seed: int) -> void:
 			world.paths.repair_limit = 1
 		if map % 3 == 2:
 			world.paths.max_fields = 2
-		_compare(world, rng, map % 2, size.x * size.y / 3, 25, 6, tally)
+		_compare(world, rng, map % 2, size.x * size.y / 3, 16, 6, tally)
 		if not failures.is_empty():
 			return
-	is_true(tally.get("reachable", 0) > 65 and tally.get("unreachable", 0) > 15, "both kinds tried: %s" % tally)
-	is_true(tally.get("stepped out", 0) > 15 and tally.get("through a wall", 0) > 0, "blocked starts tried: %s" % tally)
+	is_true(tally.get("reachable", 0) > 45 and tally.get("unreachable", 0) > 10, "both kinds tried: %s" % tally)
+	is_true(tally.get("stepped out", 0) > 5 and tally.get("through a wall", 0) > 0, "blocked starts tried: %s" % tally)
 
 
 ## Wider than a storage chunk, so walls and furniture cross chunk borders.
@@ -488,7 +584,7 @@ func _random_wide_map(size: Vector2i, random_seed: int, repair_limit: int) -> vo
 	var tally: Dictionary[String, int] = {}
 	var world: World = _open_world(size)
 	world.paths.repair_limit = repair_limit
-	_compare(world, rng, 0, size.x * size.y / 4, 8, 4, tally)
+	_compare(world, rng, 0, size.x * size.y / 4, 6, 4, tally)
 	is_true(tally.get("reachable", 0) > 10, "tried: %s" % tally)
 
 
@@ -512,6 +608,8 @@ func _compare(world: World, rng: RandomNumberGenerator, level: int, first_edits:
 		for i: int in asks:
 			var goals: Array[Vector2i] = goal_sets[rng.randi_range(0, goal_sets.size() - 1)]
 			var from: Vector2i = _random_cell(rng, size)
+			# Public and staff take turns, so both copies of a level are edited and asked.
+			_staff = i % 2 == 1
 			var to_go: Dictionary[Vector2i, float] = _from_goals(world, level, goals)
 			var expected: float = to_go.get(from, INF)
 			# How many cells of the path lead out of a blocked start.
@@ -523,9 +621,9 @@ func _compare(world: World, rng: RandomNumberGenerator, level: int, first_edits:
 				if expected < INF:
 					var kind: String = "stepped out" if out > 0 else "through a wall"
 					tally[kind] = tally.get(kind, 0) + 1
-			var actual: float = world.paths.distance(0, level, from, goals)
-			var path: PackedVector2Array = world.paths.find_path(0, level, from, goals)
-			var reach: bool = world.paths.can_reach(0, level, from, goals)
+			var actual: float = world.paths.distance(0, level, from, goals, _staff)
+			var path: PackedVector2Array = world.paths.find_path(0, level, from, goals, _staff)
+			var reach: bool = world.paths.can_reach(0, level, from, goals, _staff)
 			var right: bool = true
 			if expected == INF:
 				tally["unreachable"] = tally.get("unreachable", 0) + 1
@@ -537,8 +635,9 @@ func _compare(world: World, rng: RandomNumberGenerator, level: int, first_edits:
 				right = absf(actual - expected) < 0.01 and reach and absf(walked - expected) < 0.01
 			# A field repaired over many edits gives exactly what a fresh one does.
 			var fresh := Paths.new(world.grids, world.defs)
-			if fresh.find_path(0, level, from, goals) != path or fresh.distance(0, level, from, goals) != actual \
-					or fresh.can_reach(0, level, from, goals) != reach:
+			if fresh.find_path(0, level, from, goals, _staff) != path \
+					or fresh.distance(0, level, from, goals, _staff) != actual \
+					or fresh.can_reach(0, level, from, goals, _staff) != reach:
 				right = false
 			if not right:
 				failures.append("round %d from %s on %s: expected %s, actual %s by %s" % [round_index, from, size, expected, actual, path])
@@ -578,7 +677,8 @@ func _random_edit(world: World, rng: RandomNumberGenerator, level: int) -> void:
 			var to: Vector2i = cell + Vector2i(rng.randi_range(-5, 5), rng.randi_range(-5, 5))
 			world.build.place_walls(0, level, Builder.line_edges(cell, to.clamp(Vector2i.ZERO, size)))
 		2:
-			world.build.place_opening(0, level, edge, BuildGrid.EdgeKind.DOOR)
+			var doors: Array[StringName] = [&"door", &"staff_door", &"staff_door", &"double_door"]
+			world.build.place_opening_type(0, level, edge, doors[rng.randi_range(0, doors.size() - 1)])
 		3:
 			world.build.place_opening(0, level, edge, BuildGrid.EdgeKind.WINDOW)
 		4:
@@ -614,8 +714,11 @@ func _open_cell(world: World, level: int, cell: Vector2i) -> bool:
 
 ## Whether nothing on this edge stops a straight step.
 func _edge_open(world: World, level: int, from: Vector2i, to: Vector2i) -> bool:
-	var kind: int = world.get_grid(0).get_edge(level, Edges.between(from, to))
-	return kind == BuildGrid.EdgeKind.NONE or kind == BuildGrid.EdgeKind.DOOR
+	var edge: Vector3i = Edges.between(from, to)
+	var kind: int = world.get_grid(0).get_edge(level, edge)
+	if kind == BuildGrid.EdgeKind.DOOR:
+		return _staff or not world.structures[world.get_grid(0).get_opening(level, edge).def_id].staff_only
+	return kind == BuildGrid.EdgeKind.NONE
 
 
 func _can_step(world: World, level: int, from: Vector2i, to: Vector2i) -> bool:

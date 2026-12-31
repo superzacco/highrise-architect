@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"impulse_rack"
 display_name = "Impulse Rack"
 category = &"display"
+group = &"checkout"
 size = Vector2i(1, 1)
 height = 1.3
 price = 8000

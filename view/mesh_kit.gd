@@ -9,6 +9,9 @@ var _solid := SurfaceTool.new()
 var _glass := SurfaceTool.new()
 var _solid_count := 0
 var _glass_count := 0
+## Boxes with a material of their own, and how many vertices each holds.
+var _extra: Dictionary[Material, SurfaceTool] = {}
+var _extra_count: Dictionary[Material, int] = {}
 
 
 func _init() -> void:
@@ -33,9 +36,18 @@ static func glass_material() -> StandardMaterial3D:
 
 
 ## Box from its center and full size.
-func box(center: Vector3, size: Vector3, color: Color) -> void:
-	_add(_solid, _solid_count, center, size, color)
-	_solid_count += 24
+func box(center: Vector3, size: Vector3, color: Color, material: Material = null) -> void:
+	if material == null or material == solid_material():
+		_add(_solid, _solid_count, center, size, color)
+		_solid_count += 24
+		return
+	if not _extra.has(material):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_extra[material] = st
+		_extra_count[material] = 0
+	_add(_extra[material], _extra_count[material], center, size, color)
+	_extra_count[material] += 24
 
 
 func glass(center: Vector3, size: Vector3) -> void:
@@ -44,8 +56,9 @@ func glass(center: Vector3, size: Vector3) -> void:
 
 
 ## Box standing on height `bottom`, placed by x and z.
-func slab(x: float, bottom: float, z: float, width: float, height: float, depth: float, color: Color) -> void:
-	box(Vector3(x, bottom + height * 0.5, z), Vector3(width, height, depth), color)
+func slab(x: float, bottom: float, z: float, width: float, height: float, depth: float, color: Color,
+		material: Material = null) -> void:
+	box(Vector3(x, bottom + height * 0.5, z), Vector3(width, height, depth), color, material)
 
 
 func commit() -> ArrayMesh:
@@ -53,6 +66,9 @@ func commit() -> ArrayMesh:
 	if _solid_count > 0:
 		_solid.commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, solid_material())
+	for material: Material in _extra:
+		_extra[material].commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 	if _glass_count > 0:
 		_glass.commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, glass_material())

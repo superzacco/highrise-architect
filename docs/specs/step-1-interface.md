@@ -109,10 +109,12 @@ static func line_edges(from_corner: Vector2i, to_corner: Vector2i) -> Array[Vect
   across a wall, and not enough money. An outer wall on the border of owned land is allowed.
 - Objects can stand on bare ground. Moving is free.
 - Also refused: walls, rooms, objects and moves that would touch the owner's body (a circle of 0.3 m
-  at their spot, same grid and level), with "You're standing there". Openings and bulldozing are fine.
+  at their spot, same grid and level), with "You're standing there". So is an opening change that turns
+  a doorway they touch into wall or window. Other openings and bulldozing are fine.
 - Refund: the full price paid within 24 game hours of placing, then half. What the shop starts with
   counts as old. Moving something doesn't change its age.
-- Prices live in `data/build_prices.gd`: floor $5 a cell, wall $10 an edge, door $60, window $40.
+- Prices of walls, floors, doors and windows are in `data/structures/*.tres`, of objects in
+  `data/objects/*.tres`. The refund rule's numbers are in `data/build_prices.gd`.
 
 ## View side
 

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="StructureDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/structure_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"glass_wall"
+display_name = "Glass Wall"
+kind = 0
+price = 2500
+color = Color(0.6, 0.82, 0.9, 1)
+see_through = true
+holds_openings = true

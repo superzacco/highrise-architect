@@ -19,6 +19,12 @@ class Chunk:
 	extends RefCounted
 	var floors := PackedByteArray()
 	var floor_ticks := PackedInt32Array()
+	## Type of each floor, wall and opening: 0 for none, else one more than its place in the type list.
+	var floor_types := PackedByteArray()
+	var wall_types := PackedByteArray()
+	var opening_types := PackedByteArray()
+	## How many edges each edge of an opening is from its first one.
+	var opening_offsets := PackedByteArray()
 	var edges := PackedByteArray()
 	var wall_ticks := PackedInt32Array()
 	var opening_ticks := PackedInt32Array()
@@ -29,6 +35,10 @@ class Chunk:
 		floors.resize(CHUNK * CHUNK)
 		floor_ticks.resize(CHUNK * CHUNK)
 		edges.resize(CHUNK * CHUNK * 2)
+		floor_types.resize(CHUNK * CHUNK)
+		wall_types.resize(CHUNK * CHUNK * 2)
+		opening_types.resize(CHUNK * CHUNK * 2)
+		opening_offsets.resize(CHUNK * CHUNK * 2)
 		wall_ticks.resize(CHUNK * CHUNK * 2)
 		opening_ticks.resize(CHUNK * CHUNK * 2)
 		objects.resize(CHUNK * CHUNK)
@@ -44,9 +54,16 @@ var owned: Array[Rect2i] = []
 
 var _chunks: Dictionary[Vector3i, Chunk] = {}
 var _objects: Dictionary[int, PlacedObject] = {}
+var _types: Array[StructureDef] = []
+var _codes: Dictionary[StringName, int] = {}
 
 
-func _init(grid_id: int, cell_size: Vector2i, grid_origin: Vector3 = Vector3.ZERO, grid_yaw: float = 0.0) -> void:
+func _init(grid_id: int, cell_size: Vector2i, grid_origin: Vector3 = Vector3.ZERO, grid_yaw: float = 0.0,
+		structure_defs: Array[StructureDef] = []) -> void:
+	_types = structure_defs if not structure_defs.is_empty() else StructureDef.load_all()
+	assert(_types.size() < 256, "types are stored in a byte")
+	for i: int in _types.size():
+		_codes[_types[i].id] = i + 1
 	id = grid_id
 	size = cell_size
 	origin = grid_origin
@@ -79,6 +96,46 @@ func get_floor(level: int, cell: Vector2i) -> FloorKind:
 	if chunk == null:
 		return FloorKind.NONE
 	return chunk.floors[_index(cell)] as FloorKind
+
+
+## The wall's type, also under a door or window. &"" if there is no wall.
+func get_wall_id(level: int, edge: Vector3i) -> StringName:
+	if not Edges.is_valid(edge):
+		return &""
+	var cell := Vector2i(edge.x, edge.y)
+	var chunk: Chunk = _find(level, cell)
+	return &"" if chunk == null else _id_of(chunk.wall_types[_index(cell) * 2 + edge.z])
+
+
+func get_floor_id(level: int, cell: Vector2i) -> StringName:
+	var chunk: Chunk = _find(level, cell)
+	return &"" if chunk == null else _id_of(chunk.floor_types[_index(cell)])
+
+
+## The door or window covering this edge, or null.
+func get_opening(level: int, edge: Vector3i) -> GridOpening:
+	var def: StructureDef = _opening_def(level, edge)
+	if def == null:
+		return null
+	var back: int = opening_offset(level, edge)
+	var opening := GridOpening.new()
+	opening.def_id = def.id
+	opening.width = def.width
+	opening.first = edge - (Vector3i(back, 0, 0) if edge.z == Edges.NORTH else Vector3i(0, back, 0))
+	return opening
+
+
+## How far this edge is from the first edge of its opening. Above 0, the corner the edge starts at
+## lies inside a wide opening.
+func opening_offset(level: int, edge: Vector3i) -> int:
+	var cell := Vector2i(edge.x, edge.y)
+	var chunk: Chunk = _find(level, cell)
+	return 0 if chunk == null else chunk.opening_offsets[_index(cell) * 2 + edge.z]
+
+
+func is_staff_only(level: int, edge: Vector3i) -> bool:
+	var def: StructureDef = _opening_def(level, edge)
+	return def != null and def.staff_only
 
 
 func get_object_at(level: int, cell: Vector2i) -> int:
@@ -138,28 +195,52 @@ func opening_tick(level: int, edge: Vector3i) -> int:
 	return 0 if chunk == null else chunk.opening_ticks[_index(cell) * 2 + edge.z]
 
 
-func write_floor(level: int, cell: Vector2i, kind: FloorKind, tick: int) -> void:
+## NONE removes the floor. Without a type it is the default one.
+func write_floor(level: int, cell: Vector2i, kind: FloorKind, tick: int, def_id: StringName = &"") -> void:
 	var chunk: Chunk = _make(level, cell)
-	chunk.floors[_index(cell)] = kind
-	chunk.floor_ticks[_index(cell)] = tick
+	var at: int = _index(cell)
+	chunk.floors[at] = kind
+	chunk.floor_types[at] = 0 if kind == FloorKind.NONE else _code(def_id, StructureDef.DEFAULT_FLOOR)
+	chunk.floor_ticks[at] = tick
 
 
 ## Writes a new wall or removes one (NONE). Any opening there goes with it.
-func write_wall(level: int, edge: Vector3i, kind: EdgeKind, tick: int) -> void:
+func write_wall(level: int, edge: Vector3i, kind: EdgeKind, tick: int, def_id: StringName = &"") -> void:
 	var cell := Vector2i(edge.x, edge.y)
 	var chunk: Chunk = _make(level, cell)
 	var at: int = _index(cell) * 2 + edge.z
 	chunk.edges[at] = kind
+	chunk.wall_types[at] = 0 if kind == EdgeKind.NONE else _code(def_id, StructureDef.DEFAULT_WALL)
+	chunk.opening_types[at] = 0
+	chunk.opening_offsets[at] = 0
 	chunk.wall_ticks[at] = tick
 	chunk.opening_ticks[at] = tick
 
 
-## Turns an existing wall into a door or window, keeping the wall's own age.
-func write_opening(level: int, edge: Vector3i, kind: EdgeKind, tick: int) -> void:
+## Changes the type of an existing wall, leaving any opening in it.
+func write_wall_type(level: int, edge: Vector3i, def_id: StringName, tick: int) -> void:
+	var cell := Vector2i(edge.x, edge.y)
+	var chunk: Chunk = _make(level, cell)
+	var at: int = _index(cell) * 2 + edge.z
+	chunk.wall_types[at] = _code(def_id, StructureDef.DEFAULT_WALL)
+	chunk.wall_ticks[at] = tick
+
+
+## Turns one edge of an existing wall into part of a door or window, or back into plain wall (WALL),
+## keeping the wall's own age. offset counts edges from the opening's first one.
+func write_opening(level: int, edge: Vector3i, kind: EdgeKind, tick: int, def_id: StringName = &"",
+		offset: int = 0) -> void:
 	var cell := Vector2i(edge.x, edge.y)
 	var chunk: Chunk = _make(level, cell)
 	var at: int = _index(cell) * 2 + edge.z
 	chunk.edges[at] = kind
+	var code: int = 0
+	if kind == EdgeKind.DOOR:
+		code = _code(def_id, &"door")
+	elif kind == EdgeKind.WINDOW:
+		code = _code(def_id, &"window")
+	chunk.opening_types[at] = code
+	chunk.opening_offsets[at] = offset
 	chunk.opening_ticks[at] = tick
 
 
@@ -179,6 +260,27 @@ func _mark(object: PlacedObject, value: int) -> void:
 		for x: int in range(rect.position.x, rect.end.x):
 			var cell := Vector2i(x, y)
 			_make(object.level, cell).objects[_index(cell)] = value
+
+
+func _id_of(code: int) -> StringName:
+	return &"" if code == 0 else _types[code - 1].id
+
+
+func _code(def_id: StringName, fallback: StringName) -> int:
+	var wanted: StringName = fallback if def_id == &"" else def_id
+	assert(_codes.has(wanted), "unknown structure type")
+	return _codes.get(wanted, 0)
+
+
+func _opening_def(level: int, edge: Vector3i) -> StructureDef:
+	if not Edges.is_valid(edge):
+		return null
+	var cell := Vector2i(edge.x, edge.y)
+	var chunk: Chunk = _find(level, cell)
+	if chunk == null:
+		return null
+	var code: int = chunk.opening_types[_index(cell) * 2 + edge.z]
+	return null if code == 0 else _types[code - 1]
 
 
 func _key(level: int, cell: Vector2i) -> Vector3i:

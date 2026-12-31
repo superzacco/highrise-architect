@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"tool_wall"
 display_name = "Tool Wall"
 category = &"display"
+group = &"home"
 size = Vector2i(2, 1)
 height = 2.1
 price = 24000

@@ -15,11 +15,11 @@ cd "$COPY" || exit 1
 LABELS=(); PIDS=()
 run() {
 	local label="$1"; shift
-	timeout 60 "$GODOT" --headless --fixed-fps 60 --path . "$@" > "$label.log" 2>&1 &
+	timeout -s KILL 60 "$GODOT" --headless --fixed-fps 60 --path . "$@" > "$label.log" 2>&1 &
 	LABELS+=("$label"); PIDS+=($!)
 }
 
-timeout 60 "$GODOT" --headless --path . --import > import.log 2>&1
+timeout -s KILL 60 "$GODOT" --headless --path . --import > import.log 2>&1
 for part in 1 2 3 4; do run "sim$part" --script res://tests/run_tests.gd -- --part=$part/4; done
 run movement res://view/player/movement_test.tscn
 run building res://tools/build_tool_test.tscn

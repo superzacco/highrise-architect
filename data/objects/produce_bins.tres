@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"produce_bins"
 display_name = "Produce Bins"
 category = &"display"
+group = &"food_drink"
 size = Vector2i(2, 1)
 height = 0.9
 price = 18000

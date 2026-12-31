@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="StructureDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/structure_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"checker_floor"
+display_name = "Checkered Floor"
+kind = 1
+price = 700
+color = Color(0.25, 0.25, 0.27, 1)
+

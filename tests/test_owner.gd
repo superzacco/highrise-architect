@@ -69,6 +69,37 @@ func test_only_new_walls_count() -> void:
 	eq(world.build.bulldoze(0, 0, Rect2i(22, 22, 2, 2)).ok, true, "bulldoze")
 
 
+func test_a_doorway_never_closes_on_the_owner() -> void:
+	# A double door over edges 21 and 22 of the line at y = 24, with the owner in the far half.
+	var cases: Array = [
+		[&"door", 21, false, "narrower door leaves wall on them"],
+		[&"window", 22, false, "window where they stand"],
+		[&"shop_window", 21, false, "wide window"],
+		[&"door", 22, true, "door where they stand"],
+		[&"sliding_door", 21, true, "another door over both"],
+		[&"sliding_door", 22, true, "door moved along, wall only behind them"],
+	]
+	for case: Array in cases:
+		var world: World = empty_world()
+		world.build.place_walls(0, 0, Builder.line_edges(Vector2i(20, 24), Vector2i(26, 24)))
+		world.build.place_opening_type(0, 0, Vector3i(21, 24, 0), &"double_door")
+		world.set_owner_spot(0, 0, Vector2(22.5, 24.0))
+		var at := Vector3i(case[1], 24, 0)
+		var before: String = snapshot(world)
+		var check: BuildCheck = world.build.check_place_opening_type(0, 0, at, case[0])
+		var result: BuildCheck = world.build.place_opening_type(0, 0, at, case[0])
+		eq([check.ok, result.ok], [case[2], case[2]], case[3])
+		if not case[2]:
+			eq(result.reason, HERE, case[3])
+			eq(snapshot(world), before, case[3] + " changes nothing")
+
+	# Wall that was wall already is no new obstacle.
+	var world: World = empty_world()
+	world.build.place_walls(0, 0, [Vector3i(21, 24, 0)])
+	world.set_owner_spot(0, 0, Vector2(21.5, 24.2))
+	eq(world.build.place_opening_type(0, 0, Vector3i(21, 24, 0), &"window").ok, true, "window in the wall beside them")
+
+
 func test_other_grids_and_levels_are_free() -> void:
 	var world: World = empty_world()
 	var other := BuildGrid.new(1, World.GRID_SIZE)

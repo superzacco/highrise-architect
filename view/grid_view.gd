@@ -17,13 +17,29 @@ const OBJECTS := 4
 const EVERYTHING := FLOORS | WALLS | OBJECTS
 
 
+## How near the player has to be for a sliding door to open, and how fast it goes.
+const DOOR_REACH := 2.2
+const DOOR_SPEED := 4.0
+## How much of a leaf is still showing when the door is open.
+const DOOR_PARKED := 0.1
+
+
 class Chunk:
 	var floors := Node3D.new()
 	var walls := Node3D.new()
 	var objects := Node3D.new()
+	## Sliding doors drawn in this chunk.
+	var sliders: Array[DoorSlider] = []
 
 
-static var _floor_mesh: PlaneMesh
+## One sliding door: where it is and which instances are its two leaves.
+class DoorSlider:
+	var key: Vector4i
+	var middle: Vector2
+	var level: int
+	var at: Transform3D
+	var index: int
+	var leaves: Array[MultiMesh] = []
 
 var grid: BuildGrid
 var wall_view := WallView.AUTO
@@ -42,6 +58,12 @@ var _levels: Dictionary[int, bool] = {0: true}
 var _cut := Vector2i(0, -1)
 var _hidden_object := -1
 var _hidden_chunk := Vector3i.ZERO
+## The player's position in the world, for sliding doors.
+var _viewer: Variant = null
+## How far each sliding door is open, 0 to 1. Kept across rebuilds.
+var _openness: Dictionary[Vector4i, float] = {}
+## Doors not fully closed, so they close even when the player is suddenly far away.
+var _ajar: Dictionary[Vector4i, DoorSlider] = {}
 var _land: MeshInstance3D
 var _land_built: Array[Rect2i] = []
 var _land_visible := false
@@ -115,7 +137,15 @@ func update_camera(camera: Camera3D) -> void:
 func wall_height(level: int, edge: Vector3i) -> float:
 	if grid.get_edge(level, edge) == BuildGrid.EdgeKind.NONE:
 		return 0.0
-	return WallMeshes.LOW if _is_low(1 << _edge_class(level, edge)) else WallMeshes.HEIGHT
+	return _walls.shown_height(grid.get_wall_id(level, edge), _is_low(1 << _drawn_class(level, edge)))
+
+
+## A wide door or window is one mesh, so all of it drops by its first edge.
+func _drawn_class(level: int, edge: Vector3i) -> int:
+	var offset := grid.opening_offset(level, edge)
+	if offset > 0:
+		edge -= Vector3i(offset, 0, 0) if edge.z == Edges.NORTH else Vector3i(0, offset, 0)
+	return _edge_class(level, edge)
 
 
 ## Edges that drop together: same direction, same floors on the two sides.
@@ -159,7 +189,8 @@ func _show_chunk_walls(chunk: Chunk) -> void:
 func _on_changed(level: int, area: Rect2i) -> void:
 	_levels[level] = true
 	# Neighbors matter too: posts and the walls that look at this floor.
-	_mark(level, area.grow(1), EVERYTHING)
+	# A wide door or window is drawn by its first edge, and drops with it, posts and all.
+	_mark(level, area.grow(_walls.widest_opening()), EVERYTHING)
 
 
 func _mark(level: int, area: Rect2i, parts: int) -> void:
@@ -173,10 +204,15 @@ func _mark(level: int, area: Rect2i, parts: int) -> void:
 			_dirty[key] = _dirty.get(key, 0) | parts
 
 
-func _process(_delta: float) -> void:
+func set_viewer(point: Vector3) -> void:
+	_viewer = point
+
+
+func _process(delta: float) -> void:
 	for key: Vector3i in _dirty:
 		_rebuild(key, _dirty[key])
 	_dirty.clear()
+	_move_doors(delta)
 	# Only new land changes the overlay.
 	if _land_visible and grid.owned != _land_built:
 		_land_built = grid.owned.duplicate()
@@ -202,7 +238,8 @@ func _rebuild(key: Vector3i, parts: int) -> void:
 	if parts & WALLS:
 		rebuilds += 1
 		_clear(chunk.walls)
-		_add_walls(chunk.walls, level, area, base)
+		chunk.sliders.clear()
+		_add_walls(chunk, level, area, base)
 		_show_chunk_walls(chunk)
 	if parts & OBJECTS:
 		rebuilds += 1
@@ -217,49 +254,167 @@ static func _clear(node: Node3D) -> void:
 
 
 func _add_floors(root: Node3D, level: int, area: Rect2i, base: float) -> void:
-	var floors: Array[Transform3D] = []
+	var by_type: Dictionary[StringName, Array] = {}
 	for y: int in range(area.position.y, mini(area.end.y, grid.size.y)):
 		for x: int in range(area.position.x, mini(area.end.x, grid.size.x)):
-			if grid.get_floor(level, Vector2i(x, y)) != BuildGrid.FloorKind.NONE:
-				floors.append(Transform3D(Basis.IDENTITY, Vector3(x + 0.5, base + 0.01, y + 0.5)))
-	if not floors.is_empty():
-		_add_multimesh(root, _get_floor_mesh(), floors)
+			var id := grid.get_floor_id(level, Vector2i(x, y))
+			if id != &"":
+				_group(by_type, id, Transform3D(Basis.IDENTITY, Vector3(x + 0.5, base + 0.01, y + 0.5)))
+	for id: StringName in by_type:
+		var list: Array[Transform3D] = []
+		list.assign(by_type[id])
+		_add_multimesh(root, _walls.floor_mesh(id), list)
 
 
-## Segments and posts, grouped by mesh and by which edge classes decide their height.
-func _add_walls(root: Node3D, level: int, area: Rect2i, base: float) -> void:
+## Segments, openings and posts, grouped by mesh and by which edge classes decide their height.
+func _add_walls(chunk: Chunk, level: int, area: Rect2i, base: float) -> void:
 	var groups: Dictionary[Array, Array] = {}
+	var sliding: Dictionary[int, Array] = {}
 	for y: int in range(area.position.y, mini(area.end.y, grid.size.y + 1)):
 		for x: int in range(area.position.x, mini(area.end.x, grid.size.x + 1)):
 			for side: int in 2:
 				var edge := Vector3i(x, y, side)
-				var kind := grid.get_edge(level, edge)
-				if kind == BuildGrid.EdgeKind.NONE:
+				if grid.get_edge(level, edge) == BuildGrid.EdgeKind.NONE:
 					continue
-				var mesh_name := "wall"
-				if kind == BuildGrid.EdgeKind.DOOR:
-					mesh_name = "door"
-				elif kind == BuildGrid.EdgeKind.WINDOW:
-					mesh_name = "window"
-				_group(groups, mesh_name, 1 << _edge_class(level, edge), edge_transform(edge, base))
-			var mask := 0
-			for edge: Vector3i in [Vector3i(x, y, 0), Vector3i(x - 1, y, 0), Vector3i(x, y, 1), Vector3i(x, y - 1, 1)]:
-				if grid.get_edge(level, edge) != BuildGrid.EdgeKind.NONE:
-					mask |= 1 << _edge_class(level, edge)
-			if mask != 0:
-				_group(groups, "post", mask, Transform3D(Basis.IDENTITY, Vector3(x, base, y)))
-	for group: Array in groups:
+				var wall_id := grid.get_wall_id(level, edge)
+				var mask := 1 << _drawn_class(level, edge)
+				var opening := grid.get_opening(level, edge)
+				if opening == null:
+					_group(groups, [&"wall", wall_id, &"", mask], edge_transform(edge, base))
+				elif opening.first == edge:
+					var at := edge_transform(edge, base, opening.width)
+					# Each meter of a wide one is in its own edge's wall.
+					var around := PackedStringArray()
+					for part: Vector3i in opening.edges():
+						around.append(grid.get_wall_id(level, part))
+					_group(groups, [&"opening", opening.def_id, around, mask], at)
+					if opening.def_id == WallMeshes.SLIDING:
+						_add_slider(chunk, sliding, level, edge, mask, at)
+			_add_post(groups, level, Vector2i(x, y), base)
+	for key: Array in groups:
 		var list: Array[Transform3D] = []
-		list.assign(groups[group])
+		list.assign(groups[key])
 		for low: bool in [false, true]:
-			var mesh_key := StringName(str(group[0]) + ("_low" if low else ""))
-			var instance := _add_multimesh(root, _walls.meshes[mesh_key], list)
-			instance.set_meta(&"mask", group[1])
+			var mesh: ArrayMesh
+			match key[0]:
+				&"wall":
+					mesh = _walls.wall(key[1], low)
+				&"opening":
+					mesh = _walls.opening(key[1], key[2], low)
+				_:
+					mesh = _walls.post(key[1], low, key[0] == &"thin_post")
+			var instance := _add_multimesh(chunk.walls, mesh, list)
+			instance.set_meta(&"mask", key[3])
 			instance.set_meta(&"low", low)
+	for mask: int in sliding:
+		_add_leaves(chunk, mask, sliding[mask])
 
 
-static func _group(groups: Dictionary[Array, Array], mesh_name: String, mask: int, at: Transform3D) -> void:
-	var key: Array = [mesh_name, mask]
+## The post on a corner takes the look of a full wall there, or else of glass. A half wall meeting a
+## full one gets a second post inside it, which shows when the full wall is cut away.
+func _add_post(groups: Dictionary[Array, Array], level: int, corner: Vector2i, base: float) -> void:
+	# Nothing stands in the middle of a wide opening.
+	if grid.opening_offset(level, Vector3i(corner.x, corner.y, Edges.NORTH)) > 0 \
+			or grid.opening_offset(level, Vector3i(corner.x, corner.y, Edges.WEST)) > 0:
+		return
+	var tall: StringName = &""
+	var tall_mask := 0
+	var short: StringName = &""
+	var short_mask := 0
+	for edge: Vector3i in [Vector3i(corner.x, corner.y, 0), Vector3i(corner.x - 1, corner.y, 0),
+			Vector3i(corner.x, corner.y, 1), Vector3i(corner.x, corner.y - 1, 1)]:
+		if grid.get_edge(level, edge) == BuildGrid.EdgeKind.NONE:
+			continue
+		var id := grid.get_wall_id(level, edge)
+		var def: StructureDef = _walls.structures[id]
+		if def.height > 0.0:
+			short = id
+			short_mask |= 1 << _drawn_class(level, edge)
+		else:
+			if tall == &"" or (_walls.structures[tall].see_through and not def.see_through):
+				tall = id
+			tall_mask |= 1 << _drawn_class(level, edge)
+	var at := Transform3D(Basis.IDENTITY, Vector3(corner.x, base, corner.y))
+	if tall != &"":
+		_group(groups, [&"post", tall, &"", tall_mask], at)
+	if short != &"":
+		_group(groups, [&"thin_post" if tall != &"" else &"post", short, &"", short_mask], at)
+
+
+func _add_slider(chunk: Chunk, by_mask: Dictionary[int, Array], level: int, edge: Vector3i, mask: int,
+		at: Transform3D) -> void:
+	var slider := DoorSlider.new()
+	slider.key = Vector4i(edge.x, edge.y, edge.z, level)
+	slider.middle = Vector2(at.origin.x, at.origin.z)
+	slider.level = level
+	slider.at = at
+	if not by_mask.has(mask):
+		by_mask[mask] = []
+	slider.index = by_mask[mask].size()
+	by_mask[mask].append(slider)
+	chunk.sliders.append(slider)
+
+
+## Two instances per door, in one MultiMesh for each height.
+func _add_leaves(chunk: Chunk, mask: int, sliders: Array) -> void:
+	for low: bool in [false, true]:
+		var list: Array[Transform3D] = []
+		list.resize(sliders.size() * 2)
+		var instance := _add_multimesh(chunk.walls, _walls.panel(low), list)
+		instance.set_meta(&"mask", mask)
+		instance.set_meta(&"low", low)
+		for slider: DoorSlider in sliders:
+			slider.leaves.append(instance.multimesh)
+	for slider: DoorSlider in sliders:
+		_place_leaves(slider, _openness.get(slider.key, 0.0))
+
+
+func _place_leaves(slider: DoorSlider, open: float) -> void:
+	var width := _walls.panel_width()
+	var showing := lerpf(1.0, DOOR_PARKED, open)
+	for side: int in 2:
+		var sign := -1.0 if side == 0 else 1.0
+		# Each leaf draws back into its own side of the frame.
+		var offset := sign * width * (1.0 - showing * 0.5)
+		var leaf: Transform3D = slider.at * Transform3D(Basis.from_scale(Vector3(showing, 1.0, 1.0)), Vector3(offset, 0.0, 0.0))
+		for multimesh: MultiMesh in slider.leaves:
+			multimesh.set_instance_transform(slider.index * 2 + side, leaf)
+
+
+## How far the sliding door on this first edge is open, 0 to 1.
+func door_openness(level: int, first: Vector3i) -> float:
+	return _openness.get(Vector4i(first.x, first.y, first.z, level), 0.0)
+
+
+## Only doors in the chunks around the player are looked at, and those still open.
+func _move_doors(delta: float) -> void:
+	if _viewer == null:
+		return
+	var local: Vector3 = transform.affine_inverse() * (_viewer as Vector3)
+	var level := maxi(floori((local.y + 0.1) / LEVEL_HEIGHT), 0)
+	var spot := Vector2(local.x, local.z)
+	var here := Vector2i((spot / CHUNK).floor())
+	var near: Dictionary[Vector4i, DoorSlider] = _ajar.duplicate()
+	for y: int in range(here.y - 1, here.y + 2):
+		for x: int in range(here.x - 1, here.x + 2):
+			var chunk: Chunk = _chunks.get(Vector3i(x, y, level))
+			if chunk != null:
+				for slider: DoorSlider in chunk.sliders:
+					near[slider.key] = slider
+	for key: Vector4i in near:
+		var slider := near[key]
+		var wanted := 1.0 if slider.level == level and slider.middle.distance_to(spot) < DOOR_REACH else 0.0
+		var open := move_toward(_openness.get(key, 0.0), wanted, delta * DOOR_SPEED)
+		if open != _openness.get(key, 0.0):
+			_openness[key] = open
+			_place_leaves(slider, open)
+		if open > 0.0:
+			_ajar[key] = slider
+		else:
+			_ajar.erase(key)
+
+
+static func _group(groups: Dictionary, key: Variant, at: Transform3D) -> void:
 	if not groups.has(key):
 		groups[key] = []
 	groups[key].append(at)
@@ -281,10 +436,11 @@ func _add_objects(root: Node3D, level: int, area: Rect2i, base: float) -> void:
 		_add_multimesh(root, _objects.get_mesh(_defs[def_id]), list)
 
 
-static func edge_transform(edge: Vector3i, base: float) -> Transform3D:
+## The middle of a run of `width` edges starting at this one, turned to lie along it.
+static func edge_transform(edge: Vector3i, base: float, width: int = 1) -> Transform3D:
 	if edge.z == 0:
-		return Transform3D(Basis.IDENTITY, Vector3(edge.x + 0.5, base, edge.y))
-	return Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(edge.x, base, edge.y + 0.5))
+		return Transform3D(Basis.IDENTITY, Vector3(edge.x + width * 0.5, base, edge.y))
+	return Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(edge.x, base, edge.y + width * 0.5))
 
 
 ## Rotation is quarter turns clockwise seen from above.
@@ -304,14 +460,6 @@ static func _add_multimesh(root: Node3D, mesh: Mesh, transforms: Array[Transform
 	instance.multimesh = multimesh
 	root.add_child(instance)
 	return instance
-
-
-static func _get_floor_mesh() -> PlaneMesh:
-	if _floor_mesh == null:
-		_floor_mesh = PlaneMesh.new()
-		_floor_mesh.size = Vector2.ONE
-		_floor_mesh.material = PixelTextures.material(PixelTextures.tiles(5), Color(0.74, 0.66, 0.55), false)
-	return _floor_mesh
 
 
 ## Owned land: a tint, faint cell lines and a bright border.

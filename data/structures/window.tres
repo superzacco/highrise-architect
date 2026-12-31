@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="StructureDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/structure_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"window"
+display_name = "Window"
+kind = 3
+price = 4000
+color = Color(0.93, 0.93, 0.9, 1)
+

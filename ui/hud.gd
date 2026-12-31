@@ -3,9 +3,9 @@ extends CanvasLayer
 ## Everything on screen. It shows state and reports clicks; the game decides what they do.
 
 signal build_toggled
-signal tool_chosen(tool: int)
-signal furniture_picked(def_id: StringName)
-signal cards_dismissed
+signal tool_wanted(tool: int, id: StringName)
+signal menu_changed
+signal back_wanted
 signal resumed
 signal quit_chosen
 signal sensitivity_changed(value: float)
@@ -16,10 +16,8 @@ var _delta_label: Label
 var _time_label: Label
 var _speed_buttons: Array[Button] = []
 var _hint_label: Label
-var _build_bar: HBoxContainer
-var _tool_buttons: Array[Button] = []
+var bar: BuildBar
 var _build_button: Button
-var _cards: FurnitureMenu
 var _tip: CursorTip
 var _crosshair: Control
 var _targets: Label
@@ -32,7 +30,7 @@ var _flash: Tween
 var _toast_tween: Tween
 
 
-func setup(world: World, defs: Array[ObjectDef]) -> void:
+func setup(world: World, defs: Array[ObjectDef], structures: Array[StructureDef]) -> void:
 	_world = world
 	_last_balance = world.money.balance
 	var root := Control.new()
@@ -43,8 +41,7 @@ func setup(world: World, defs: Array[ObjectDef]) -> void:
 	_add_money(root)
 	_add_speed(root)
 	_add_crosshair(root)
-	_add_bottom(root)
-	_add_cards(root, defs)
+	_add_bottom(root, defs, structures)
 	_toast = UiStyle.label("", 20)
 	_toast.add_theme_constant_override(&"outline_size", 6)
 	_toast.add_theme_color_override(&"font_outline_color", Color.BLACK)
@@ -74,19 +71,21 @@ func _process(_delta: float) -> void:
 		_speed_buttons[i + 1].set_pressed_no_signal(not clock.paused and clock.speed == Clock.SPEEDS[i])
 
 
-func set_tool_state(build_mode: bool, tool: int, cards_open: bool, overhead: bool) -> void:
-	_build_bar.visible = build_mode
+func set_tool_state(build_mode: bool, overhead: bool) -> void:
+	if not build_mode:
+		bar.close_menu()
+	bar.row.visible = build_mode
 	_build_button.visible = overhead and not build_mode
-	_cards.visible = cards_open
-	for i: int in _tool_buttons.size():
-		_tool_buttons[i].set_pressed_no_signal(i + 1 == tool)
 
 
+## Hidden while a menu is over it, but keeping its place so the tabs don't move.
 func set_hint(text: String) -> void:
 	_hint_label.text = text
+	(_hint_label.get_parent() as Control).modulate.a = 0.0 if bar.open_tab != -1 else 1.0
 
 
 func set_first_person(value: bool) -> void:
+	bar.first_person = value
 	_crosshair.visible = value
 	_targets.visible = value
 
@@ -199,7 +198,7 @@ func _add_crosshair(root: Control) -> void:
 	_targets.offset_top = 10.0
 
 
-func _add_bottom(root: Control) -> void:
+func _add_bottom(root: Control, defs: Array[ObjectDef], structures: Array[StructureDef]) -> void:
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_END
@@ -211,23 +210,6 @@ func _add_bottom(root: Control) -> void:
 	column.offset_bottom = -8.0
 	column.offset_top = -8.0
 
-	_build_bar = HBoxContainer.new()
-	_build_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	_build_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(_build_bar)
-	for i: int in range(1, BuildTool.TOOL_NAMES.size()):
-		var button := UiStyle.button("%d  %s" % [i, BuildTool.TOOL_NAMES[i]], Vector2(132, 56))
-		button.toggle_mode = true
-		button.pressed.connect(func() -> void: tool_chosen.emit(i))
-		_build_bar.add_child(button)
-		_tool_buttons.append(button)
-
-	_build_button = UiStyle.button("Build  (B)", Vector2(170, 56))
-	# In the corner, so it stays off the shop.
-	_build_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_build_button.pressed.connect(func() -> void: build_toggled.emit())
-	column.add_child(_build_button)
-
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -235,17 +217,17 @@ func _add_bottom(root: Control) -> void:
 	_hint_label = UiStyle.label("", 16)
 	panel.add_child(_hint_label)
 
+	_build_button = UiStyle.button("Build  (B)", Vector2(170, 56))
+	# In the corner, so it stays off the shop.
+	_build_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_build_button.pressed.connect(func() -> void: build_toggled.emit())
+	column.add_child(_build_button)
 
-func _add_cards(root: Control, defs: Array[ObjectDef]) -> void:
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# Clear of the money panel above and the tool bar below.
-	center.offset_top = 92.0
-	center.offset_bottom = -98.0
-	_cards = FurnitureMenu.new()
-	center.add_child(_cards)
-	_cards.setup(defs, _world.money)
-	_cards.picked.connect(func(id: StringName) -> void: furniture_picked.emit(id))
-	_cards.dismissed.connect(func() -> void: cards_dismissed.emit())
+	# The tabs are lowest, so their menus open straight off them, over the hint.
+	bar = BuildBar.new()
+	bar.setup(defs, structures, _world.money)
+	column.add_child(bar.row)
+	root.add_child(bar)
+	bar.tool_wanted.connect(func(tool: int, id: StringName) -> void: tool_wanted.emit(tool, id))
+	bar.menu_changed.connect(func() -> void: menu_changed.emit())
+	bar.back_wanted.connect(func() -> void: back_wanted.emit())

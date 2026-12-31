@@ -12,7 +12,7 @@ func test_neighboring_cells_share_one_edge() -> void:
 	eq(grid.get_edge(0, Edges.west(Vector2i(21, 20))), WALL, "east wall is the next cell's west edge")
 	eq(grid.get_edge(0, Edges.north(Vector2i(20, 21))), WALL, "south wall is the next cell's north edge")
 	var second: BuildCheck = world.build.place_room(0, 0, Rect2i(21, 20, 1, 1))
-	eq(second.cost, BuildPrices.FLOOR + 3 * BuildPrices.WALL, "shared wall isn't charged twice")
+	eq(second.cost, floor_price + 3 * wall_price, "shared wall isn't charged twice")
 	eq(Builder.line_edges(Vector2i(20, 20), Vector2i(23, 21)),
 			[Vector3i(20, 20, 0), Vector3i(21, 20, 0), Vector3i(22, 20, 0)] as Array[Vector3i], "line along x")
 	eq(Builder.line_edges(Vector2i(20, 23), Vector2i(21, 21)),
@@ -22,13 +22,13 @@ func test_neighboring_cells_share_one_edge() -> void:
 func test_room_charges_only_new_parts_and_keeps_openings() -> void:
 	var world: World = empty_world()
 	var first: BuildCheck = world.build.place_room(0, 0, Rect2i(20, 20, 3, 3))
-	eq(first.cost, 9 * BuildPrices.FLOOR + 12 * BuildPrices.WALL, "new room")
+	eq(first.cost, 9 * floor_price + 12 * wall_price, "new room")
 	var door: Vector3i = Edges.north(Vector2i(21, 20))
 	world.build.place_opening(0, 0, door, DOOR)
 	var before: int = world.money.balance
 	var bigger: BuildCheck = world.build.place_room(0, 0, Rect2i(20, 20, 4, 3))
 	# 3 new floors, 1 north, 1 south and 3 new east walls.
-	eq(bigger.cost, 3 * BuildPrices.FLOOR + 5 * BuildPrices.WALL, "only new parts")
+	eq(bigger.cost, 3 * floor_price + 5 * wall_price, "only new parts")
 	eq(before - world.money.balance, bigger.cost, "paid what it said")
 	eq(world.get_grid(0).get_edge(0, door), DOOR, "door stays")
 	eq(world.build.place_room(0, 0, Rect2i(20, 20, 3, 3)).cost, 0, "nothing new")
@@ -62,13 +62,13 @@ func test_refusals() -> void:
 
 
 func test_not_enough_money_builds_nothing() -> void:
-	var world: World = empty_world(BuildPrices.FLOOR * 4 + BuildPrices.WALL * 7)
+	var world: World = empty_world(floor_price * 4 + wall_price * 7)
 	var before: String = snapshot(world)
 	var result: BuildCheck = world.build.place_room(0, 0, Rect2i(20, 20, 2, 2))
 	_refused(result, Builder.NO_MONEY, "one wall short")
-	eq(result.cost, BuildPrices.FLOOR * 4 + BuildPrices.WALL * 8, "still says the price")
+	eq(result.cost, floor_price * 4 + wall_price * 8, "still says the price")
 	eq(snapshot(world), before, "nothing was built")
-	world.money.earn(BuildPrices.WALL, &"test")
+	world.money.earn(wall_price, &"test")
 	eq(world.build.place_room(0, 0, Rect2i(20, 20, 2, 2)).ok, true, "exact money is enough")
 	eq(world.money.balance, 0, "all spent")
 	eq(world.money.pay(1, &"test"), false, "can't overdraw")
@@ -86,11 +86,19 @@ func test_refund_full_for_a_day_then_half() -> void:
 		pass_ticks(world, day_ticks + (1 if late else -1))
 		world.build.move_object(0, crate, 0, Vector2i(21, 20), 0)
 		var expected_crate: int = 166 if late else 333
-		var structure: int = BuildPrices.FLOOR + 4 * BuildPrices.WALL + BuildPrices.DOOR
-		@warning_ignore("integer_division")
-		var expected_structure: int = structure / 2 if late else structure
+		var expected_structure: int = floor_price + 4 * wall_price + door_price
+		if late:
+			expected_structure = late_refund(floor_price) + 4 * late_refund(wall_price) + late_refund(door_price)
 		eq(world.build.remove_object(0, crate).cost, -expected_crate, "crate, late=%s" % late)
 		eq(world.build.bulldoze(0, 0, Rect2i(22, 22, 1, 1)).cost, -expected_structure, "room, late=%s" % late)
+
+
+func test_bulldozing_an_old_object_refunds_half() -> void:
+	var world: World = empty_world()
+	world.build.place_object(0, 0, &"crate", Vector2i(20, 20), 0)
+	pass_ticks(world, 7000)
+	world.build.place_object(0, 0, &"crate", Vector2i(21, 20), 0)
+	eq(world.build.bulldoze(0, 0, Rect2i(20, 20, 2, 1)).cost, -(166 + 333), "old one half, new one in full")
 
 
 func test_starting_things_count_as_old() -> void:
@@ -105,10 +113,10 @@ func test_swapping_openings_never_creates_money() -> void:
 	var world: World = empty_world()
 	var edge: Vector3i = Edges.north(Vector2i(20, 20))
 	world.build.place_walls(0, 0, [edge])
-	eq(world.build.place_opening(0, 0, edge, DOOR).cost, BuildPrices.DOOR, "door")
+	eq(world.build.place_opening(0, 0, edge, DOOR).cost, door_price, "door")
 	eq(world.build.place_opening(0, 0, edge, DOOR).cost, 0, "same again")
-	eq(world.build.place_opening(0, 0, edge, WINDOW).cost, BuildPrices.WINDOW - BuildPrices.DOOR, "door to window")
-	eq(world.build.remove_edges(0, 0, [edge, edge]).cost, -(BuildPrices.WALL + BuildPrices.WINDOW), "listed twice, refunded once")
+	eq(world.build.place_opening(0, 0, edge, WINDOW).cost, window_price - door_price, "door to window")
+	eq(world.build.remove_edges(0, 0, [edge, edge]).cost, -(wall_price + window_price), "listed twice, refunded once")
 	eq(world.money.balance, SimTuning.START_MONEY, "back to the start")
 
 
@@ -165,4 +173,4 @@ func test_refund_is_still_full_at_exactly_24_hours() -> void:
 		pass_ticks(world, 6000 + extra)
 		eq(world.build.remove_object(0, crate).cost, -333 if extra == 0 else -166, "object, +%d ticks" % extra)
 		eq(world.build.bulldoze(0, 0, Rect2i(22, 22, 1, 1)).cost,
-				-BuildPrices.FLOOR if extra == 0 else -250, "floor, +%d ticks" % extra)
+				-floor_price if extra == 0 else -late_refund(floor_price), "floor, +%d ticks" % extra)

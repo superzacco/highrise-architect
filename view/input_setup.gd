@@ -25,8 +25,6 @@ const KEYS: Dictionary[StringName, Key] = {
 	&"tool_3": KEY_3,
 	&"tool_4": KEY_4,
 	&"tool_5": KEY_5,
-	&"tool_6": KEY_6,
-	&"tool_7": KEY_7,
 }
 const BUTTONS: Dictionary[StringName, MouseButton] = {
 	&"primary": MOUSE_BUTTON_LEFT,

@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"furniture_display"
 display_name = "Furniture Display"
 category = &"display"
+group = &"home"
 size = Vector2i(2, 2)
 height = 1.0
 price = 30000

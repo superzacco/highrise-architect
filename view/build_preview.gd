@@ -101,10 +101,6 @@ func finish() -> void:
 		_ghosts[i].visible = i < _ghost_count
 
 
-func clear() -> void:
-	begin()
-	finish()
-
 
 func _tinted(color: Color) -> StandardMaterial3D:
 	if not _ghost_materials.has(color):

@@ -64,6 +64,15 @@ static func inside(area: Rect2i) -> Array[Vector3i]:
 	return result
 
 
+## Edges in a row from first: north edges toward +x, west edges toward +y.
+static func run(first: Vector3i, length: int) -> Array[Vector3i]:
+	var step: Vector3i = Vector3i(1, 0, 0) if first.z == NORTH else Vector3i(0, 1, 0)
+	var result: Array[Vector3i] = []
+	for i: int in length:
+		result.append(first + step * i)
+	return result
+
+
 ## A straight run of edges between two grid corners, snapped to the longer axis.
 static func line(from_corner: Vector2i, to_corner: Vector2i) -> Array[Vector3i]:
 	var result: Array[Vector3i] = []

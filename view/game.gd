@@ -40,7 +40,7 @@ func _ready() -> void:
 	add_child(scenery)
 	scenery.setup(_lot_rect())
 
-	var walls := WallMeshes.new()
+	var walls := WallMeshes.new(world.structures)
 	var objects := ObjectMeshes.new()
 	for grid: BuildGrid in world.grids:
 		var view := GridView.new()
@@ -77,11 +77,13 @@ func _ready() -> void:
 
 	_hud = Hud.new()
 	add_child(_hud)
-	_hud.setup(world, defs)
+	_hud.setup(world, defs, _structure_list())
 	_hud.build_toggled.connect(func() -> void: tool.set_build_mode(not tool.build_mode))
-	_hud.tool_chosen.connect(func(chosen: int) -> void: tool.select_tool(chosen as BuildTool.Tool))
-	_hud.furniture_picked.connect(tool.select_furniture)
-	_hud.cards_dismissed.connect(tool.cancel)
+	_hud.tool_wanted.connect(func(wanted: int, id: StringName) -> void: tool.arm(wanted as BuildTool.Tool, id))
+	_hud.menu_changed.connect(_refresh_ui)
+	_hud.back_wanted.connect(tool.cancel)
+	tool.tab_pressed.connect(func(tab: int) -> void: _hud.bar.press_tab(tab, true))
+	tool.menu_close_wanted.connect(func() -> void: _hud.bar.close_menu())
 	_hud.resumed.connect(_close_menu)
 	_hud.quit_chosen.connect(get_tree().quit)
 	_setup_settings()
@@ -130,6 +132,8 @@ func _on_sensitivity_changed(value: float) -> void:
 
 func _process(delta: float) -> void:
 	world.advance(delta)
+	for view: GridView in _views:
+		view.set_viewer(player.global_position)
 	_update_mouse_mode()
 	if is_overhead:
 		for view: GridView in _views:
@@ -181,6 +185,7 @@ func set_overhead(value: bool) -> void:
 	if value == is_overhead:
 		return
 	var from := get_viewport().get_camera_3d()
+	_hud.bar.close_menu()
 	is_overhead = value
 	player.set_active(not value)
 	overhead.active = value
@@ -223,6 +228,7 @@ func _on_right_clicked() -> void:
 
 func _open_menu() -> void:
 	_menu_open = true
+	_hud.bar.suspended = true
 	_paused_before_menu = world.clock.paused
 	if not world.clock.paused:
 		world.clock.toggle_pause()
@@ -237,6 +243,7 @@ func _open_menu() -> void:
 
 func _close_menu() -> void:
 	_menu_open = false
+	_hud.bar.suspended = false
 	_settings.save()
 	if not _paused_before_menu:
 		world.clock.toggle_pause()
@@ -250,7 +257,7 @@ func _close_menu() -> void:
 func _update_mouse_mode() -> void:
 	if _taking_shots:
 		return
-	var free := is_overhead or _menu_open or tool.cards_open
+	var free := is_overhead or _menu_open or tool.menu_open
 	var wanted := Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 	if Input.mouse_mode != wanted:
 		Input.mouse_mode = wanted
@@ -274,7 +281,7 @@ func _update_aim() -> void:
 	if tool.tip_neutral:
 		color = UiStyle.TEXT
 	if aim == null and tool.build_mode and tool.tool != BuildTool.Tool.NONE and not is_overhead \
-			and not tool.cards_open and not _menu_open:
+			and not tool.menu_open and not _menu_open:
 		text = "Aim at the floor"
 		color = UiStyle.BAD
 	_hud.show_tip(text, color, screen, not is_overhead)
@@ -282,7 +289,9 @@ func _update_aim() -> void:
 
 func _refresh_ui() -> void:
 	player.interaction.enabled = not (tool.build_mode or tool.is_holding())
-	_hud.set_tool_state(tool.build_mode, tool.tool, tool.cards_open, is_overhead)
+	tool.menu_open = _hud.bar.open_tab != -1
+	_hud.set_tool_state(tool.build_mode, is_overhead)
+	_hud.bar.note_armed(tool.tool, tool.structure_id, tool.def_id)
 	_hud.set_first_person(not is_overhead)
 	_hud.set_hint(_hint())
 
@@ -291,27 +300,39 @@ func _hint() -> String:
 	var view_key := "Tab first person" if is_overhead else "Tab overhead"
 	if tool.is_holding():
 		return "Click to place    R rotate    C copy    Del sell    Right-click put it back"
-	if tool.cards_open:
-		return "Pick an item    Right-click or Esc close"
 	var away := "Right-click cancel"
 	match tool.tool:
 		BuildTool.Tool.ROOM:
-			return "Drag out a room    " + away + "    " + view_key
-		BuildTool.Tool.WALL:
-			return "Drag along grid lines, or click one edge    " + away + "    " + view_key
-		BuildTool.Tool.FLOOR:
-			return "Drag out a floor    " + away + "    " + view_key
-		BuildTool.Tool.DOOR, BuildTool.Tool.WINDOW:
-			return "Click near a wall    " + away + "    " + view_key
+			return "Drag out a room: %s, %s    %s    %s" % [_structure_name(tool.last_wall),
+					_structure_name(tool.last_floor), away, view_key]
+		BuildTool.Tool.STRUCTURE:
+			var def := world.structures[tool.structure_id]
+			var how := "Click near a wall"
+			if def.kind == StructureDef.Kind.WALL:
+				how = "Drag along grid lines, or click one edge"
+			elif def.kind == StructureDef.Kind.FLOOR:
+				how = "Drag out a floor"
+			return "%s: %s    C copy    %s    %s" % [def.display_name, how, away, view_key]
 		BuildTool.Tool.FURNITURE:
-			return "Click to place, drag for a row    R rotate    6 other items    " + away + "    " + view_key
+			return "%s: click to place, drag for a row    R rotate    %s    %s" % [
+					world.defs[tool.def_id].display_name, away, view_key]
 		BuildTool.Tool.BULLDOZE:
 			return "Click one thing, or drag an area    " + away + "    " + view_key
 	if tool.build_mode:
-		return "1-7 tools    Click furniture to move it    C copy    Del sell    B done    " + view_key
+		return "1-5 tabs    Click furniture to move it    C copy    Del sell    B done    " + view_key
 	if is_overhead:
 		return "WASD or middle-drag pan    Right-drag rotate    Wheel zoom    V walls    Click furniture to move it    B build    " + view_key
 	return "WASD move    Shift sprint    Space jump    Ctrl crouch    B build    Tab overhead    Esc menu"
+
+
+func _structure_name(id: StringName) -> String:
+	return world.structures[id].display_name
+
+
+func _structure_list() -> Array[StructureDef]:
+	var list: Array[StructureDef] = []
+	list.assign(world.structures.values())
+	return list
 
 
 ## Owned land as a world rectangle on the ground (x and z).

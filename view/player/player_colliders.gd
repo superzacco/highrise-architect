@@ -122,25 +122,30 @@ func _build_walls(grid: BuildGrid, to_world: Transform3D, level: int, low: Vecto
 		var along_low: int = maxi(low.x if side == 0 else low.y, 0)
 		var along_high: int = mini(high.x if side == 0 else high.y, (grid.size.x if side == 0 else grid.size.y) - 1)
 		for line: int in range(line_low, line_high + 1):
-			var solid_start: int = -1
-			var door_start: int = -1
+			var start: int = along_low
+			# Bottom and top of the current run; equal when there is nothing solid.
+			var span: Vector2 = Vector2.ZERO
 			for along: int in range(along_low, along_high + 2):
-				var kind: BuildGrid.EdgeKind = BuildGrid.EdgeKind.NONE
+				var next: Vector2 = Vector2.ZERO
 				if along <= along_high:
 					var edge: Vector3i = Vector3i(along, line, 0) if side == 0 else Vector3i(line, along, 1)
-					kind = grid.get_edge(level, edge)
-				var solid: bool = kind == BuildGrid.EdgeKind.WALL or kind == BuildGrid.EdgeKind.WINDOW
-				var door: bool = kind == BuildGrid.EdgeKind.DOOR
-				if solid and solid_start < 0:
-					solid_start = along
-				elif not solid and solid_start >= 0:
-					_add_wall(to_world, level, side, line, solid_start, along, 0.0)
-					solid_start = -1
-				if door and door_start < 0:
-					door_start = along
-				elif not door and door_start >= 0:
-					_add_wall(to_world, level, side, line, door_start, along, door_height)
-					door_start = -1
+					next = _solid_span(grid, level, edge)
+				if next != span:
+					if span.y > span.x:
+						_add_wall(to_world, level, side, line, start, along, span.x, span.y)
+					span = next
+					start = along
+
+
+## The heights an edge blocks: a doorway only above the door, a half wall only below its top.
+func _solid_span(grid: BuildGrid, level: int, edge: Vector3i) -> Vector2:
+	var kind: BuildGrid.EdgeKind = grid.get_edge(level, edge)
+	if kind == BuildGrid.EdgeKind.NONE:
+		return Vector2.ZERO
+	var def: StructureDef = _world.structures.get(grid.get_wall_id(level, edge))
+	var top: float = def.height if def != null and def.height > 0.0 else LEVEL_HEIGHT
+	var bottom: float = door_height if kind == BuildGrid.EdgeKind.DOOR else 0.0
+	return Vector2(bottom, top) if top > bottom else Vector2.ZERO
 
 
 ## Floored cells are joined into as few slabs as possible: runs along X, then equal runs along Z.
@@ -189,9 +194,9 @@ func _build_objects(grid: BuildGrid, to_world: Transform3D, level: int, low: Vec
 
 
 func _add_wall(to_world: Transform3D, level: int, side: int, line: int, start: int, end: int,
-		bottom: float) -> void:
+		bottom: float, top: float) -> void:
 	var length: float = end - start
-	var height: float = LEVEL_HEIGHT - bottom
+	var height: float = top - bottom
 	var y: float = level * LEVEL_HEIGHT + bottom + height * 0.5
 	var size: Vector3 = Vector3(length, height, wall_thickness)
 	var centre_at: Vector3 = Vector3(start + length * 0.5, y, line)

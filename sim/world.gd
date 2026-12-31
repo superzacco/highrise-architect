@@ -15,6 +15,8 @@ var paths: Paths
 var grids: Array[BuildGrid] = []
 var rng := RandomNumberGenerator.new()
 var defs: Dictionary[StringName, ObjectDef] = {}
+## Wall, floor, door and window types by id.
+var structures: Dictionary[StringName, StructureDef] = {}
 
 ## Part of a tick carried over between frames.
 var _pending_ticks: float = 0.0
@@ -23,16 +25,20 @@ var _pending_ticks: float = 0.0
 func _init(object_defs: Array[ObjectDef], seed_value: int) -> void:
 	for def: ObjectDef in object_defs:
 		defs[def.id] = def
+	for def: StructureDef in StructureDef.load_all():
+		structures[def.id] = def
 	rng.seed = seed_value
 	clock = Clock.new()
 	money = Money.new()
-	build = Builder.new(grids, money, clock, defs)
+	build = Builder.new(grids, money, clock, defs, structures)
 	paths = Paths.new(grids, defs)
 
 
 ## The corner lot with the run-down shop. Call once on a new world.
 func start_shop() -> void:
-	var grid := BuildGrid.new(0, GRID_SIZE, Vector3(-24.0, 0.0, -24.0))
+	var types: Array[StructureDef] = []
+	types.assign(structures.values())
+	var grid := BuildGrid.new(0, GRID_SIZE, Vector3(-24.0, 0.0, -24.0), 0.0, types)
 	grid.owned.append(START_LOT)
 	grids.append(grid)
 

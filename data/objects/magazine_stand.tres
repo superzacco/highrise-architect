@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"magazine_stand"
 display_name = "Magazine Stand"
 category = &"display"
+group = &"checkout"
 size = Vector2i(1, 1)
 height = 1.5
 price = 12000

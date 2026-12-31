@@ -63,56 +63,83 @@ func tint() -> Color:
 	return BuildPreview.OK if ok else BuildPreview.REFUSED
 
 
-static func room(t: ActiveGrid, area: Rect2i, preview: BuildPreview, wall_height: float) -> BuildPlan:
+static func room(t: ActiveGrid, area: Rect2i, preview: BuildPreview, wall_height: float, wall: StructureDef,
+		floor_def: StructureDef) -> BuildPlan:
 	var plan := BuildPlan.new()
 	var build := t.world.build
-	plan._single(t, build.check_place_room(t.grid_id, t.level, area),
-			build.place_room.bind(t.grid_id, t.level, area), "Room %d x %d" % [area.size.x, area.size.y],
+	plan._single(t, build.check_place_room(t.grid_id, t.level, area, wall.id, floor_def.id),
+			build.place_room.bind(t.grid_id, t.level, area, wall.id, floor_def.id),
+			"Room %d x %d" % [area.size.x, area.size.y],
 			"Already built" if _floored(t, area) and _walled(t, Edges.border(area)) else "")
 	_preview_floor(t, area, preview, plan.tint())
-	for x: int in range(area.position.x, area.end.x):
-		preview.add_edge(Vector3i(x, area.position.y, 0), t.base(), wall_height, plan.tint())
-		preview.add_edge(Vector3i(x, area.end.y, 0), t.base(), wall_height, plan.tint())
-	for y: int in range(area.position.y, area.end.y):
-		preview.add_edge(Vector3i(area.position.x, y, 1), t.base(), wall_height, plan.tint())
-		preview.add_edge(Vector3i(area.end.x, y, 1), t.base(), wall_height, plan.tint())
-	return plan
-
-
-static func floor_area(t: ActiveGrid, area: Rect2i, preview: BuildPreview) -> BuildPlan:
-	var plan := BuildPlan.new()
-	var build := t.world.build
-	plan._single(t, build.check_place_floor(t.grid_id, t.level, area),
-			build.place_floor.bind(t.grid_id, t.level, area), "Floor %d x %d" % [area.size.x, area.size.y],
-			"Already floored" if _floored(t, area) else "")
-	_preview_floor(t, area, preview, plan.tint())
-	return plan
-
-
-static func walls(t: ActiveGrid, edges: Array[Vector3i], preview: BuildPreview, height: float) -> BuildPlan:
-	var plan := BuildPlan.new()
-	var build := t.world.build
-	plan._single(t, build.check_place_walls(t.grid_id, t.level, edges),
-			build.place_walls.bind(t.grid_id, t.level, edges), "Wall, %d m" % edges.size(),
-			"Already a wall" if _walled(t, edges) else "")
-	for edge: Vector3i in edges:
+	var height := _shown_height(wall, wall_height)
+	for edge: Vector3i in Edges.border(area):
 		preview.add_edge(edge, t.base(), height, plan.tint())
 	return plan
 
 
-static func opening(t: ActiveGrid, edge: Vector3i, kind: BuildGrid.EdgeKind, preview: BuildPreview,
-		height: float) -> BuildPlan:
+static func floor_area(t: ActiveGrid, area: Rect2i, preview: BuildPreview, def: StructureDef) -> BuildPlan:
 	var plan := BuildPlan.new()
 	var build := t.world.build
-	var what := "Door" if kind == BuildGrid.EdgeKind.DOOR else "Window"
-	plan._single(t, build.check_place_opening(t.grid_id, t.level, edge, kind),
-			build.place_opening.bind(t.grid_id, t.level, edge, kind), what,
-			"Already a " + what.to_lower() if t.grid().get_edge(t.level, edge) == kind else "")
-	preview.add_edge(edge, t.base(), height, plan.tint())
+	plan._single(t, build.check_place_floor(t.grid_id, t.level, area, def.id),
+			build.place_floor.bind(t.grid_id, t.level, area, def.id),
+			"%s %d x %d" % [def.display_name, area.size.x, area.size.y],
+			"Already " + def.display_name if _floored(t, area, def.id) else "")
+	_preview_floor(t, area, preview, plan.tint())
 	return plan
 
 
-## One or several of the same furniture. The ones that fit and are affordable get placed.
+static func walls(t: ActiveGrid, edges: Array[Vector3i], preview: BuildPreview, height: float,
+		def: StructureDef) -> BuildPlan:
+	var plan := BuildPlan.new()
+	var build := t.world.build
+	# Walls whose door or window the new kind can't hold are left as they are.
+	var kept: Dictionary[Vector3i, bool] = {}
+	var changes := false
+	for edge: Vector3i in edges:
+		if t.grid().get_wall_id(t.level, edge) == def.id:
+			continue
+		if not def.holds_openings and t.grid().get_opening(t.level, edge) != null:
+			kept[edge] = true
+		else:
+			changes = true
+	var unchanged := ""
+	if not changes:
+		unchanged = "Already " + def.display_name if kept.is_empty() else Builder.NO_OPENINGS_HERE
+	plan._single(t, build.check_place_walls(t.grid_id, t.level, edges, def.id),
+			build.place_walls.bind(t.grid_id, t.level, edges, def.id),
+			"%s, %d m" % [def.display_name, edges.size()], unchanged)
+	for edge: Vector3i in edges:
+		preview.add_edge(edge, t.base(), _shown_height(def, height),
+				BuildPreview.NEUTRAL if kept.has(edge) else plan.tint())
+	return plan
+
+
+static func opening(t: ActiveGrid, first: Vector3i, def: StructureDef, preview: BuildPreview,
+		height: float) -> BuildPlan:
+	var plan := BuildPlan.new()
+	var build := t.world.build
+	var there := t.grid().get_opening(t.level, first)
+	plan._single(t, build.check_place_opening_type(t.grid_id, t.level, first, def.id),
+			build.place_opening_type.bind(t.grid_id, t.level, first, def.id), def.display_name,
+			"Already a " + def.display_name if there != null and there.def_id == def.id and there.first == first else "")
+	# Say what it takes out.
+	var gone := PackedStringArray()
+	var seen: Dictionary[Vector3i, bool] = {}
+	for edge: Vector3i in Builder.opening_edges(first, def.width):
+		var old := t.grid().get_opening(t.level, edge)
+		if old != null and not seen.has(old.first):
+			seen[old.first] = true
+			gone.append(t.world.structures[old.def_id].display_name)
+	if plan.ok and not plan.neutral and not gone.is_empty():
+		plan.text += ", replaces " + " and ".join(gone)
+	for edge: Vector3i in Builder.opening_edges(first, def.width):
+		preview.add_edge(edge, t.base(), height, plan.tint())
+	return plan
+
+
+## One or several of the same furniture.
+## The ones that fit and are affordable get placed.
 static func furniture(t: ActiveGrid, def: ObjectDef, cells: Array[Vector2i], turns: int,
 		preview: BuildPreview) -> BuildPlan:
 	var plan := BuildPlan.new()
@@ -174,7 +201,7 @@ static func remove_wall(t: ActiveGrid, edge: Vector3i, preview: BuildPreview) ->
 	var edges: Array[Vector3i] = [edge]
 	plan._single(t, build.check_remove_edges(t.grid_id, t.level, edges),
 			build.remove_edges.bind(t.grid_id, t.level, edges), "Remove wall")
-	preview.add_removed_edge(edge, t.base(), maxf(t.view.wall_height(t.level, edge), 0.6) + 0.05)
+	_preview_removed(t, edges, preview)
 	return plan
 
 
@@ -189,11 +216,27 @@ static func bulldoze(t: ActiveGrid, area: Rect2i, preview: BuildPreview) -> Buil
 		preview.add_object(object.def_id, object.footprint(), object.rotation, t.base(), plan.ok)
 	var edges := Edges.border(area)
 	edges.append_array(Edges.inside(area))
-	for edge: Vector3i in edges:
-		var height := t.view.wall_height(t.level, edge)
-		if height > 0.0:
-			preview.add_removed_edge(edge, t.base(), maxf(height, 0.6) + 0.05)
+	_preview_removed(t, edges, preview)
 	return plan
+
+
+## Red sleeves over these walls. A wide door or window goes whole, so all of it is marked.
+static func _preview_removed(t: ActiveGrid, edges: Array[Vector3i], preview: BuildPreview) -> void:
+	var all: Dictionary[Vector3i, bool] = {}
+	for edge: Vector3i in edges:
+		var there := t.grid().get_opening(t.level, edge)
+		if there != null:
+			for part: Vector3i in there.edges():
+				all[part] = true
+		elif t.grid().get_edge(t.level, edge) != BuildGrid.EdgeKind.NONE:
+			all[edge] = true
+	for edge: Vector3i in all:
+		var height := t.view.wall_height(t.level, edge)
+		preview.add_removed_edge(edge, t.base(), maxf(height, 0.6) + 0.05)
+
+
+static func _shown_height(wall: StructureDef, full: float) -> float:
+	return minf(wall.height, full) if wall.height > 0.0 else full
 
 
 ## The corner cell that centers a piece of furniture on the aimed point.
@@ -209,10 +252,12 @@ static func footprint(def: ObjectDef, cell: Vector2i, turns: int) -> Rect2i:
 	return Rect2i(cell, rotated_size(def, turns))
 
 
-static func _floored(t: ActiveGrid, area: Rect2i) -> bool:
+## With an id, floored with that type only.
+static func _floored(t: ActiveGrid, area: Rect2i, def_id: StringName = &"") -> bool:
 	for y: int in range(area.position.y, area.end.y):
 		for x: int in range(area.position.x, area.end.x):
-			if t.grid().get_floor(t.level, Vector2i(x, y)) == BuildGrid.FloorKind.NONE:
+			var there := t.grid().get_floor_id(t.level, Vector2i(x, y))
+			if there == &"" or (def_id != &"" and there != def_id):
 				return false
 	return true
 

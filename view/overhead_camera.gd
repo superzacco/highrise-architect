@@ -77,6 +77,24 @@ func _process(delta: float) -> void:
 	_apply()
 
 
+# While a drag is on, its motion and release are taken before the interface can have them.
+func _input(event: InputEvent) -> void:
+	if not active or not (_orbiting or _panning):
+		return
+	var button := event as InputEventMouseButton
+	if event is InputEventMouseMotion:
+		_drag(event as InputEventMouseMotion)
+	elif button != null and not button.pressed and button.button_index == MOUSE_BUTTON_RIGHT and _orbiting:
+		if _drag_length <= DRAG_SLOP:
+			right_clicked.emit()
+		_orbiting = false
+	elif button != null and not button.pressed and button.button_index == MOUSE_BUTTON_MIDDLE and _panning:
+		_panning = false
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not active:
 		return
@@ -93,27 +111,27 @@ func _unhandled_input(event: InputEvent) -> void:
 				if button.pressed:
 					_orbiting = true
 					_drag_length = 0.0
-				else:
-					if _orbiting and _drag_length <= DRAG_SLOP:
-						right_clicked.emit()
-					_orbiting = false
 			MOUSE_BUTTON_MIDDLE:
-				_panning = button.pressed
-	elif event is InputEventMouseMotion:
-		var motion := event as InputEventMouseMotion
-		# A release can be swallowed by a menu, so also check the button is still down.
-		if _orbiting and motion.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			_drag_length += motion.relative.length()
-			if _drag_length > DRAG_SLOP:
-				_yaw = wrapf(_yaw - motion.relative.x * ORBIT_SPEED, -PI, PI)
-				_pitch = clampf(_pitch + motion.relative.y * ORBIT_SPEED, MIN_PITCH, MAX_PITCH)
-		if _panning and motion.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
-			var from: Variant = _ground_point(motion.position - motion.relative)
-			var to: Variant = _ground_point(motion.position)
-			if from != null and to != null:
-				var move: Vector3 = from - to
-				_move_target(move.limit_length(_distance * 0.25))
-				_shown_target = _target
+				if button.pressed:
+					_panning = true
+
+
+func _drag(motion: InputEventMouseMotion) -> void:
+	# A release can go missing, for instance when another window takes the mouse.
+	_orbiting = _orbiting and motion.button_mask & MOUSE_BUTTON_MASK_RIGHT != 0
+	_panning = _panning and motion.button_mask & MOUSE_BUTTON_MASK_MIDDLE != 0
+	if _orbiting:
+		_drag_length += motion.relative.length()
+		if _drag_length > DRAG_SLOP:
+			_yaw = wrapf(_yaw - motion.relative.x * ORBIT_SPEED, -PI, PI)
+			_pitch = clampf(_pitch + motion.relative.y * ORBIT_SPEED, MIN_PITCH, MAX_PITCH)
+	if _panning:
+		var from: Variant = _ground_point(motion.position - motion.relative)
+		var to: Variant = _ground_point(motion.position)
+		if from != null and to != null:
+			var move: Vector3 = from - to
+			_move_target(move.limit_length(_distance * 0.25))
+			_shown_target = _target
 
 
 ## Scaling camera and target about the point under the cursor keeps that point in place.

@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"storage_rack"
 display_name = "Storage Rack"
 category = &"equipment"
+group = &"equipment"
 size = Vector2i(2, 1)
 height = 2.0
 price = 9000

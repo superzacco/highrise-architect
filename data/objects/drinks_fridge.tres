@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"drinks_fridge"
 display_name = "Drinks Fridge"
 category = &"display"
+group = &"food_drink"
 size = Vector2i(1, 1)
 height = 2.1
 price = 40000

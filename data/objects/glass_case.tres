@@ -7,6 +7,7 @@ script = ExtResource("1")
 id = &"glass_case"
 display_name = "Locked Glass Case"
 category = &"display"
+group = &"home"
 size = Vector2i(2, 1)
 height = 1.2
 price = 50000

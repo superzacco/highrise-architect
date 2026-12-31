@@ -79,6 +79,11 @@ destinations, 5,000 people, 200 new paths per tick, on the user's laptop):
 | `can_reach` | 2.6 to 4 us each |
 | First tick after placing one crate | 10 to 14 ms |
 | First tick after a wall across the whole floor | 83 to 115 ms, once |
+| Steady use with a staff door on the floor, half the requests from staff | 1.9 ms per tick |
+| First tick after placing one crate, with a staff door | 19 ms |
+
+A level with a staff door is kept twice, for staff and for everyone else, which doubles its cached
+fields (limit 256 over all levels). Look at this again when there are several floors.
 
 Each set of goals has one cached distance field that everyone going there shares, so keep the number
 of different goal arrays small. When

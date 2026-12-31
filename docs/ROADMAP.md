@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current: milestone 1. Step 2 under way: pathfinding done, build menu rework in progress.**
+**Current: milestone 1. Step 2 under way: pathfinding, the build menu and wall and door types are done. The shop itself is next.**
 
 The user chose milestone 1. The order after it is a proposal; confirm it as each one ends.
 

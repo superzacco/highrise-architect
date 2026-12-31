@@ -36,7 +36,7 @@ These were chosen by agents. Confirm them with the user once they have played it
 - The crosshair reaches things behind furniture, but not behind windows.
 - Room and floor drags that leave your land are refused whole; bulldoze drags are trimmed to it.
 - A dragged furniture row stops at 30, and skips what doesn't fit or can't be afforded.
-- Are the keys right: Tab, B, 1-7, R, C, V, Del, P, comma, period?
+- Are the keys right: Tab, B, 1-5, R, C, V, Del, P, comma, period?
 - Are the overhead camera speeds right?
 
 ## Building and grids
