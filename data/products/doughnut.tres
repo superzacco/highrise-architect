@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"doughnut"
+display_name = "Doughnut"
+display = &"bakery_case"
+cost = 70
+price = 150
+box_units = 20
+color = Color(0.9, 0.6, 0.7, 1)

@@ -5,6 +5,12 @@ extends RefCounted
 ## Every action first makes a plan without touching anything. check_ returns the plan's answer, and
 ## the real call also carries the plan out, so both always agree and nothing happens halfway.
 
+## Sent once the grid is changed, before money moves and before the grid's own `changed`. For the
+## sim's other parts, so that what they keep about objects is right whoever asks.
+signal object_placed(grid_id: int, object: PlacedObject)
+signal object_moved(grid_id: int, object: PlacedObject)
+signal object_removed(grid_id: int, object: PlacedObject)
+
 ## placed_tick for things the shop starts with, old enough to refund at the late rate.
 const OLD_TICK := -1000000000
 
@@ -198,6 +204,7 @@ func add_starting_object(grid_id: int, level: int, def_id: StringName, cell: Vec
 	_next_object_id += 1
 	object.placed_tick = OLD_TICK
 	grid.write_object(object)
+	object_placed.emit(grid.id, object)
 
 
 func _plan_area(grid_id: int, level: int, area: Rect2i, with_walls: bool, wall_id: StringName,
@@ -490,6 +497,12 @@ func _apply(plan: Plan) -> BuildCheck:
 	# Before the money moves, as its listeners may already ask about the new layout.
 	for changed_level: int in dirty:
 		grid.changed_first.emit(changed_level, dirty[changed_level])
+	for object: PlacedObject in plan.drop_objects:
+		object_removed.emit(grid.id, object)
+	if plan.new_object != null:
+		object_placed.emit(grid.id, plan.new_object)
+	if plan.moved != null:
+		object_moved.emit(grid.id, plan.moved)
 	if plan.result.cost > 0:
 		_money.pay(plan.result.cost, &"building")
 	else:

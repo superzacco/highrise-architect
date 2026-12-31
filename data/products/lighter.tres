@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"lighter"
+display_name = "Lighter"
+display = &"impulse_rack"
+cost = 80
+price = 200
+box_units = 30
+color = Color(0.95, 0.5, 0.15, 1)

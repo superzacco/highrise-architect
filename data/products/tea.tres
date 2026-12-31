@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"tea"
+display_name = "Tea"
+display = &"coffee_machine"
+cost = 40
+price = 220
+box_units = 50
+color = Color(0.6, 0.65, 0.35, 1)

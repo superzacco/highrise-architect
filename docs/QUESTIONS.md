@@ -16,12 +16,10 @@ decision to DESIGN.md and delete the question here.
 Decided: see [specs/first-shop.md](specs/first-shop.md). Ask about staff mood, breakdowns and supplier
 prices before step 5.
 
-## Asked 2026-12-30, waiting for answers
+## Undecided from the second round
 
-- Aisle widths: how do they work, and which size are cells and walls?
-- What does a wide aisle do for you, beyond looking roomy?
-- What unlocks managing from overhead?
-- Carrying, ordering, the till, queues and empty shelves in step 2: see the chat.
+- Managing from overhead unlocks with your first manager, or through the research tree. The user leans
+  to the first but isn't sure. Ask again when hiring exists.
 
 ## After playing step 1
 
@@ -52,13 +50,7 @@ These were chosen by agents. Confirm them with the user once they have played it
 
 ## Assumed defaults to confirm
 
-- 1 m cells for walls and furniture alike.
 - People as simple 3D shapes with swappable parts, rather than flat sprites.
-
-## People and paths
-
-- Someone sealed into a room with no way out currently stays trapped until the player opens one. Only
-  if furniture is also placed on their own cell do they step out through the wall. What should happen?
 
 ## Offices, staff and tenants
 

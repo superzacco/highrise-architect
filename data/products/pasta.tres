@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"pasta"
+display_name = "Consolidated Pasta"
+display = &"dry_shelf"
+cost = 100
+price = 175
+box_units = 24
+color = Color(0.85, 0.7, 0.4, 1)

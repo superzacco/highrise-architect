@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"watch"
+display_name = "Montre Moi Watch"
+display = &"glass_case"
+cost = 9500
+price = 18900
+box_units = 8
+color = Color(0.8, 0.75, 0.5, 1)

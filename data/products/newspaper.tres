@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"newspaper"
+display_name = "The Daily Periodical"
+display = &"magazine_stand"
+cost = 90
+price = 175
+box_units = 20
+color = Color(0.85, 0.85, 0.82, 1)

@@ -12,6 +12,8 @@ enum EdgeKind { NONE, WALL, DOOR, WINDOW }
 enum FloorKind { NONE, BASIC }
 
 const CHUNK := 16
+## Meters per cell. Everything that turns cells into meters or back goes through this.
+const CELL := 1.0
 const LEVEL_HEIGHT := 3.0
 
 

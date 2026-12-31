@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ObjectDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/object_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"delivery_spot"
+display_name = "Delivery Spot"
+category = &"equipment"
+size = Vector2i(2, 2)
+height = 0.05
+price = 5000
+blocks_walking = false
+color = Color(0.95, 0.8, 0.2, 1)

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"chair"
+display_name = "Fjørn Chair"
+display = &"furniture_display"
+cost = 4200
+price = 7900
+box_units = 4
+color = Color(0.75, 0.6, 0.4, 1)

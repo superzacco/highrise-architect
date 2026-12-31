@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"bread"
+display_name = "Consolidated Bread"
+display = &"bakery_case"
+cost = 160
+price = 290
+box_units = 20
+color = Color(0.75, 0.55, 0.3, 1)

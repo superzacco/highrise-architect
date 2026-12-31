@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"soda_can"
+display_name = "National Beverage Can"
+display = &"vending_machine"
+cost = 60
+price = 175
+box_units = 40
+color = Color(0.7, 0.15, 0.15, 1)

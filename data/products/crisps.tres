@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"crisps"
+display_name = "General Snack Company Crisps"
+display = &"dry_shelf"
+cost = 150
+price = 250
+box_units = 24
+color = Color(0.9, 0.75, 0.2, 1)

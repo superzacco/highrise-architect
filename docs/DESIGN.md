@@ -18,7 +18,7 @@ stores, and everyone competes for the same elevators, floors and staff.
 | Must feel great | Watching the machine run; growth and money; solving logistics | [user] |
 | Role | Landlord who also runs their own businesses | [user] |
 | Multiplayer | Never. Single player only | [user] |
-| Tone | Plain and straight, with rare humor that is clever rather than in your face: mostly brand names that give a little chuckle when you read them. No quips in item descriptions or menus | [user] |
+| Tone | Plain and straight, with rare humor that is clever rather than in your face: mostly brand names that give a little chuckle when you read them. No quips in item descriptions or menus. Preferred styles: bland corporate (*General Snack Company*, *Consolidated Bread*) and pretentious foreign (*Fjørn* chairs, *Maison Beige* clothes) | [user] |
 | Release | Decide after a prototype proves it's fun | [user] |
 | Looks vs simulation | Simulation first; visuals simplify as needed | [user] |
 
@@ -33,8 +33,10 @@ stores, and everyone competes for the same elevators, floors and staff.
 | Walls | Thin, on cell edges, drawn by hand Prison Architect style | [user] |
 | Room modules | Prefab rooms come later | [user] |
 | Construction | Small things are instant; floors, shafts and buildings take time | [user] |
-| Cell size | 1 m for now. Tiles felt slightly too tall and too narrow. Being asked, together with aisle widths | [assumed] |
-| Aisle width | Variable: cheap tiny aisles for something like a small culture shop, expensive wide ones for something like Costco. How it works is being asked | [user] |
+| Tile size | Half-meter tiles, for walls, floors and furniture alike | [user] |
+| Aisles | An aisle is whatever gap you leave: 1 m is tiny, 3 m is Costco, and wide costs more as it uses up land. There is also an aisle tool: drag out a tiny, normal or wide aisle, each with its own price and floor | [user] |
+| What aisle width does | Narrow: people can't pass, so it jams when busy. Wide: customers use carts and buy much more per trip. Later, wide aisles let you stock whole pallets with a pallet jack | [user] |
+| Wall height | 2.75 m for normal commercial buildings. Later building types, such as a Costco-style store, get their own options | [user] |
 | Wall, floor, door and window types | All wanted, in this order: double doors, sliding doors, staff-only doors, big shop windows, glass walls, then wall materials, half walls, floors | [user] |
 | Late-game scale | 100 floors and 5,000+ people | [user] |
 
@@ -108,7 +110,7 @@ The user is a stickler for this, so treat it as a requirement and not as polish.
 | Display furniture | Dry goods shelf, drinks fridge, freezer, produce bins, bakery case, clothes rack, shoe wall, electronics table, book and magazine stand, toy shelf, tool wall, furniture display, flower stand, locked glass case, vending machine, coffee machine, bargain bin, checkout impulse rack | [user] |
 | Problems, first | Mess and cleaning; shoplifting | [user] |
 | Problems, after those | Staff mood and quitting; breaks and tiredness; things breaking down; supplier price swings | [user] |
-| Problems, not now | Food going off, late deliveries, crowded aisles, queue rage, refunds, inspectors, power cuts, weather | [user] |
+| Problems, not now | Food going off, late deliveries, refunds, inspectors, power cuts, weather | [user] |
 | Pull forward | Money only: everything is available if you can pay, until the research tree arrives | [user] |
 | Loans | Several lenders with different rates, limits and deadlines | [user] |
 | Map and land | Randomly generated, with a few choices. Your run-down one-story shop sits on a street corner, and the area gets very dense in every direction. You buy out neighbors: mostly abandoned places, sometimes empty lots | [user] |
@@ -126,8 +128,14 @@ The user is a stickler for this, so treat it as a requirement and not as polish.
 | Build menu | Tabs along the bottom. Menus pop out on hover, up to 2 or 3 rows tall, one at a time. Walls, floors, doors and windows share one. See [specs/build-menu.md](specs/build-menu.md) | [user] |
 | Sort and filter | In every build menu and similar list: by price, size and so on | [user] |
 | Build menu, later | Search, and a hold-B wheel | [user] |
-| Carrying | Two boxes at once at the start; you stock shelves from the boxes you hold. Upgrades let you hold more | [user] |
+| Carrying | Two boxes at once at the start, one in each hand: left click uses the left one, right click the right one. Upgrades let you hold more | [user] |
 | Filling shelves | By hand in first person: click and hold, about 5 seconds for an empty shelf | [user] |
+| Shelf products | The first box you put on a shelf decides what it holds, and you can change it later | [user] |
+| Deliveries | Take one game hour. They land at a delivery spot you place yourself; the starting shop has one where trucks unload behind the back room | [user] |
+| Computer | A small desktop with apps: Orders, Prices, Emails | [user] |
+| Till upgrades | Clicking each item first. Then a key shown on each item, as in Cook, Serve, Delicious. Then sweeping across items with the mouse held | [user] |
+| Nobody at the till | People queue, get annoyed and leave after a while, and some walk out without paying | [user] |
+| Walled-in people | They wait for you to open the way. If that takes too long, they step out through the wall | [user] |
 | Shoplifting | Thieves use spots nobody can see, and you can catch them yourself. Ignoring it is allowed. Later: repeat offenders, guards, cameras and alarms; locked cases last | [user] |
 | Mess | Foot traffic dirt plus spills and litter. Empty boxes go in a carried bag, then to the dumpster in one trip | [user] |
 

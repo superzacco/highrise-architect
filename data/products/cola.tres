@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"cola"
+display_name = "National Beverage Cola"
+display = &"drinks_fridge"
+cost = 100
+price = 180
+box_units = 30
+color = Color(0.6, 0.1, 0.1, 1)

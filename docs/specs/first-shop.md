@@ -43,7 +43,7 @@ of invisible colliders for what is near the player, each carrying the sim id it 
 
 - Rectangle tool: drag a room and get walls plus floor. Line tool: drag walls. Doors and windows
   snap into walls. Blueprint preview, live price, and the reason shown when something won't fit.
-- Furniture rotates in 90 degree steps on 1 m cells. Placing keeps the tool active, so ten shelves
+- Furniture rotates in 90 degree steps on half-meter cells. Placing keeps the tool active, so ten shelves
   take ten clicks. You can copy existing furniture together with its product. **[assumed]**
 - Everything in this milestone builds instantly, as it is all small.
 - Refund: full within 24 game hours, half after that.
@@ -62,14 +62,16 @@ of invisible colliders for what is near the player, each carrying the sim id it 
 
 ## Goods and stock
 
-- 18 kinds of display furniture, each with 2 to 4 products, for about 50 products. Plain names, no jokes.
+- 18 kinds of display furniture, each with 2 to 4 products, for about 50 products. Names in the two brand styles
+  from DESIGN.md, used sparingly.
   Vending and coffee machines sell without the till. **[assumed]**
 - The locked glass case simply displays expensive goods here; no unlocking chore. **[assumed]**
-- Order at the back room computer. A delivery lands at the drop-off spot one game hour later.
-  **[assumed]**
+- Order at the back room computer. A delivery lands one game hour later at the delivery spot, which
+  you can place yourself.
 - One box fills one empty shelf. You can carry **two boxes at once** at the start, and more with upgrades.
+  Left click uses the box in your left hand, right click the one in your right.
 - Hold click on a shelf to fill it: 5 seconds from empty, less when partly full. The first box
-  placed on an empty, unassigned shelf also sets its product. **[assumed]**
+  placed on an empty, unassigned shelf also sets its product, which you can change later.
 - An empty box drops as trash. Click it into your bag, which holds 30, and empty the bag at the
   dumpster with one click. **[assumed size]**
 - A unit of stock is always in exactly one place: delivery, floor, hands, shelf, basket or sold.
@@ -82,7 +84,8 @@ of invisible colliders for what is near the player, each carrying the sim id it 
    for selling; about 1 in 6 also wants something you don't stock.
 2. They walk to each item. At every display they pass there is a chance of an impulse buy.
 3. They skip items that are missing or too expensive, and say so in a thought bubble.
-4. They queue, pay and leave. After 60 game minutes in the queue they give up. **[assumed]**
+4. They queue, pay and leave. After 60 game minutes in the queue they give up
+   **[assumed]**, and some of them walk out without paying.
 5. Some leave a review that names the actual problem, or praises you.
 
 Reputation runs from 0 to 5 stars and decides how many people come. Start at 2 stars and about 40

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"building_blocks"
+display_name = "Klöts Building Blocks"
+display = &"toy_shelf"
+cost = 1200
+price = 2200
+box_units = 14
+color = Color(0.85, 0.2, 0.2, 1)

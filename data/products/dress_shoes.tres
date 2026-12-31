@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"dress_shoes"
+display_name = "Pied-à-Terre Dress Shoes"
+display = &"shoe_wall"
+cost = 5200
+price = 10500
+box_units = 12
+color = Color(0.3, 0.18, 0.1, 1)

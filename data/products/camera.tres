@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"camera"
+display_name = "Camera"
+display = &"glass_case"
+cost = 24000
+price = 35900
+box_units = 8
+color = Color(0.15, 0.15, 0.15, 1)

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"apples"
+display_name = "Apples"
+display = &"produce_bins"
+cost = 40
+price = 70
+box_units = 40
+color = Color(0.75, 0.2, 0.2, 1)

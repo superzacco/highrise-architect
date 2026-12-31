@@ -12,11 +12,14 @@ var clock: Clock
 var money: Money
 var build: Builder
 var paths: Paths
+var stock: Stock
+var prices: Prices
 var grids: Array[BuildGrid] = []
 var rng := RandomNumberGenerator.new()
 var defs: Dictionary[StringName, ObjectDef] = {}
 ## Wall, floor, door and window types by id.
 var structures: Dictionary[StringName, StructureDef] = {}
+var products: Dictionary[StringName, ProductDef] = {}
 
 ## Part of a tick carried over between frames.
 var _pending_ticks: float = 0.0
@@ -31,7 +34,11 @@ func _init(object_defs: Array[ObjectDef], seed_value: int) -> void:
 	clock = Clock.new()
 	money = Money.new()
 	build = Builder.new(grids, money, clock, defs, structures)
+	for product: ProductDef in ProductDef.load_all():
+		products[product.id] = product
 	paths = Paths.new(grids, defs)
+	prices = Prices.new(products)
+	stock = Stock.new(grids, build, money, clock, defs, products)
 
 
 ## The corner lot with the run-down shop. Call once on a new world.
@@ -61,6 +68,7 @@ func start_shop() -> void:
 	build.add_starting_object(0, 0, &"dry_shelf", Vector2i(24, 19), 0)
 	build.add_starting_object(0, 0, &"till", Vector2i(25, 24), 0)
 	build.add_starting_object(0, 0, &"dumpster", Vector2i(29, 20), 1)
+	stock.add_starting_boxes()
 	# Last, as the shop above is written without signals: nothing may look at it before it's done.
 	money.earn(SimTuning.START_MONEY, &"start")
 
@@ -91,6 +99,7 @@ func advance(real_delta: float) -> void:
 
 func tick() -> void:
 	clock.step()
+	stock.step()
 
 
 func get_grid(grid_id: int) -> BuildGrid:

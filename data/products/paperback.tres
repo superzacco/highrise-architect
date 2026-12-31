@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ProductDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/product_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"paperback"
+display_name = "Paperback"
+display = &"magazine_stand"
+cost = 500
+price = 899
+box_units = 20
+color = Color(0.3, 0.5, 0.55, 1)
