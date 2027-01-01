@@ -7,8 +7,6 @@ extends Node3D
 signal targets_changed(names: PackedStringArray, selected: int)
 ## F pressed, or the left button clicked: released quickly on the target it was pressed on.
 signal pressed(grid_id: int, object_id: int)
-## Every frame while the left button is held on a target. Seconds scale with the hands speed.
-signal hold_progress(grid_id: int, object_id: int, held_seconds: float)
 
 const NOTHING: Vector2i = Vector2i(-1, -1)
 const CORNER: Texture2D = preload("res://assets/box_corner.png")
@@ -30,6 +28,11 @@ var enabled: bool = true:
 		enabled = value
 		refresh_live()
 
+## Set by the hands while a box is in front: nothing else is a target then.
+var covered: bool = false
+## Gives the name to show for a target, from (object: PlacedObject, def_name: String).
+var describe: Callable
+
 var _player: Player
 var _targets: Array[Vector2i] = []
 var _names: PackedStringArray = PackedStringArray()
@@ -37,8 +40,6 @@ var _selected: int = -1
 var _primary_down: bool = false
 var _press_target: Vector2i = NOTHING
 var _press_seconds: float = 0.0
-var _hold_target: Vector2i = NOTHING
-var _held_seconds: float = 0.0
 var _corners: Array[Sprite3D] = []
 
 
@@ -78,8 +79,6 @@ func get_selected() -> Vector2i:
 func refresh_live() -> void:
 	if not _is_live():
 		_primary_down = false
-		_hold_target = NOTHING
-		_held_seconds = 0.0
 		_set_targets([], PackedStringArray())
 		_hide_brackets()
 
@@ -116,7 +115,7 @@ func _process(delta: float) -> void:
 	if not _is_live():
 		return
 	_gather()
-	_update_hold(delta)
+	_time_press(delta)
 	_update_brackets()
 
 
@@ -139,7 +138,7 @@ func _gather() -> void:
 	var found: Array[Vector2i] = []
 	var names: PackedStringArray = PackedStringArray()
 
-	while found.size() < max_targets:
+	while found.size() < max_targets and not covered:
 		query.exclude = excluded
 		var hit: Dictionary = space.intersect_ray(query)
 		if hit.is_empty():
@@ -161,7 +160,8 @@ func _gather() -> void:
 			continue
 		var def: ObjectDef = _player.world.defs.get(object.def_id)
 		found.append(Vector2i(grid_id, object_id))
-		names.append(def.display_name if def != null else String(object.def_id))
+		var def_name: String = def.display_name if def != null else String(object.def_id)
+		names.append(describe.call(object, def_name) if describe.is_valid() else def_name)
 
 	_set_targets(found, names)
 
@@ -179,20 +179,12 @@ func _set_targets(found: Array[Vector2i], names: PackedStringArray) -> void:
 	targets_changed.emit(_names, _selected)
 
 
-func _update_hold(delta: float) -> void:
+func _time_press(delta: float) -> void:
 	# Real time, not hands speed: how long a click may last does not change with game speed.
 	if _primary_down:
 		_press_seconds += delta
 	if _primary_down and not Input.is_action_pressed(&"primary"):
 		_primary_down = false
-	var target: Vector2i = get_selected() if _primary_down else NOTHING
-	if target != _hold_target:
-		_hold_target = target
-		_held_seconds = 0.0
-	if target == NOTHING:
-		return
-	_held_seconds += delta * _player.world.clock.hands_speed()
-	hold_progress.emit(target.x, target.y, _held_seconds)
 
 
 func _hide_brackets() -> void:
@@ -213,7 +205,7 @@ func _update_brackets() -> void:
 	var camera: Camera3D = _player.camera
 	var eye: Transform3D = camera.global_transform
 	var to_view: Transform3D = eye.affine_inverse() * grid.get_transform()
-	var cells: Rect2i = object.footprint()
+	var cells: Rect2 = BuildGrid.rect_of(object.footprint())
 	var box: AABB = AABB(Vector3(cells.position.x, object.level * PlayerColliders.LEVEL_HEIGHT, cells.position.y),
 			Vector3(cells.size.x, def.height, cells.size.y))
 	var low: Vector2 = Vector2(INF, INF)

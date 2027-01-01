@@ -20,9 +20,14 @@ run() {
 }
 
 timeout -s KILL 60 "$GODOT" --headless --path . --import > import.log 2>&1
-for part in 1 2 3 4; do run "sim$part" --script res://tests/run_tests.gd -- --part=$part/4; done
+IMPORTED=$SECONDS
+for part in 1 2 3 4 5 6; do run "sim$part" --script res://tests/run_tests.gd -- --part=$part/6; done
 run movement res://view/player/movement_test.tscn
-run building res://tools/build_tool_test.tscn
+for part in 1 2 3; do run "building$part" res://tools/build_tool_test.tscn -- --part=$part/3; done
+run hands res://view/player/hands_test.tscn
+run till res://view/till_test.tscn
+run computer res://ui/computer/computer_test.tscn
+run computer_game res://ui/computer/computer_game_test.tscn
 run smoke --quit-after 300
 
 FAIL=0
@@ -32,5 +37,6 @@ for i in "${!PIDS[@]}"; do
 	grep -E '^FAIL|passed' "$label.log" | head -20
 done
 if grep -HE 'ERROR|Parse Error|WARNING: .*leaked' ./*.log | sort | uniq -c | head -30 | grep .; then FAIL=1; fi
+echo "import ${IMPORTED}s, all ${SECONDS}s"
 [ "$FAIL" = 0 ] && echo "ALL OK" || echo "PROBLEMS FOUND (logs in $COPY)"
 exit $FAIL

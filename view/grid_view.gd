@@ -1,13 +1,15 @@
 class_name GridView
 extends Node3D
-## Draws one BuildGrid in its own space: floors, walls, openings and objects, as MultiMeshes in
-## chunks. Only the parts of the chunks touched by a change are rebuilt. Walls are built at both
-## heights, so the cutaway and view switches only show and hide them. Also draws the land overlay.
+## Draws one BuildGrid in its own space, in chunks: floors and walls as merged meshes, furniture and
+## door leaves as MultiMeshes. Only the parts of the chunks touched by a change are rebuilt. Walls are
+## built at both heights, so the cutaway and view switches only show and hide them. Also draws the
+## land overlay.
 
 enum WallView { AUTO, LOW, FULL }
 
-const CHUNK := 8
-const LEVEL_HEIGHT := WallMeshes.HEIGHT
+const CHUNK_METERS := 8.0
+const CHUNK := int(CHUNK_METERS / BuildGrid.CELL)
+const LEVEL_HEIGHT := BuildGrid.LEVEL_HEIGHT
 ## How far the camera must be turned towards a wall before the automatic cutaway drops it.
 const CUT_THRESHOLD := 0.3
 ## Which parts of a chunk need rebuilding.
@@ -24,12 +26,43 @@ const DOOR_SPEED := 4.0
 const DOOR_PARKED := 0.1
 
 
+const LINE_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+
+uniform vec3 color : source_color = vec3(1.0, 0.95, 0.6);
+uniform float fine_every = 0.5;
+varying vec2 at;
+
+void vertex() {
+	at = VERTEX.xz;
+}
+
+float lines(float every, float width) {
+	vec2 away = abs(fract(at / every + 0.5) - 0.5) * every;
+	vec2 pixel = fwidth(at);
+	vec2 cover = 1.0 - smoothstep(vec2(width * 0.5) - pixel * 0.5, vec2(width * 0.5) + pixel * 0.5, away);
+	return max(cover.x, cover.y);
+}
+
+void fragment() {
+	vec2 pixel = fwidth(at);
+	// Meters to a pixel: the faint lines go once they would crowd together.
+	float far = smoothstep(0.03, 0.055, max(pixel.x, pixel.y));
+	ALBEDO = color;
+	ALPHA = max(lines(1.0, 0.03) * 0.55, lines(fine_every, 0.015) * 0.22 * (1.0 - far));
+}
+"""
+
+
 class Chunk:
 	var floors := Node3D.new()
 	var walls := Node3D.new()
 	var objects := Node3D.new()
 	## Sliding doors drawn in this chunk.
 	var sliders: Array[DoorSlider] = []
+	## Corners in this chunk with a post on them.
+	var posts: Dictionary[Vector2i, bool] = {}
 
 
 ## One sliding door: where it is and which instances are its two leaves.
@@ -52,6 +85,9 @@ var _defs: Dictionary[StringName, ObjectDef]
 var _walls: WallMeshes
 var _objects: ObjectMeshes
 var _chunks: Dictionary[Vector3i, Chunk] = {}
+## The edges in and around the chunk whose walls are being built: reading each once is much faster.
+var _kinds: Dictionary[Vector3i, BuildGrid.EdgeKind] = {}
+var _post_at: Dictionary[Vector2i, bool] = {}
 var _dirty: Dictionary[Vector3i, int] = {}
 var _levels: Dictionary[int, bool] = {0: true}
 ## Grid-space direction the camera looks along, as signs; drives the cutaway.
@@ -183,7 +219,7 @@ func _show_walls() -> void:
 
 func _show_chunk_walls(chunk: Chunk) -> void:
 	for node: Node in chunk.walls.get_children():
-		(node as MultiMeshInstance3D).visible = _is_low(node.get_meta(&"mask")) == node.get_meta(&"low")
+		(node as GeometryInstance3D).visible = _is_low(node.get_meta(&"mask")) == node.get_meta(&"low")
 
 
 func _on_changed(level: int, area: Rect2i) -> void:
@@ -253,77 +289,222 @@ static func _clear(node: Node3D) -> void:
 		child.queue_free()
 
 
+## One flat quad for every rectangle of the same floor: runs along x, then equal runs along y.
 func _add_floors(root: Node3D, level: int, area: Rect2i, base: float) -> void:
-	var by_type: Dictionary[StringName, Array] = {}
-	for y: int in range(area.position.y, mini(area.end.y, grid.size.y)):
-		for x: int in range(area.position.x, mini(area.end.x, grid.size.x)):
-			var id := grid.get_floor_id(level, Vector2i(x, y))
-			if id != &"":
-				_group(by_type, id, Transform3D(Basis.IDENTITY, Vector3(x + 0.5, base + 0.01, y + 0.5)))
-	for id: StringName in by_type:
-		var list: Array[Transform3D] = []
-		list.assign(by_type[id])
-		_add_multimesh(root, _walls.floor_mesh(id), list)
-
-
-## Segments, openings and posts, grouped by mesh and by which edge classes decide their height.
-func _add_walls(chunk: Chunk, level: int, area: Rect2i, base: float) -> void:
-	var groups: Dictionary[Array, Array] = {}
-	var sliding: Dictionary[int, Array] = {}
-	for y: int in range(area.position.y, mini(area.end.y, grid.size.y + 1)):
-		for x: int in range(area.position.x, mini(area.end.x, grid.size.x + 1)):
-			for side: int in 2:
-				var edge := Vector3i(x, y, side)
-				if grid.get_edge(level, edge) == BuildGrid.EdgeKind.NONE:
+	var rects: Dictionary[StringName, Array] = {}
+	# Rectangles still growing, keyed by (start x, end x, type), holding the row they started on.
+	var open: Dictionary[Array, int] = {}
+	var end := Vector2i(mini(area.end.x, grid.size.x), mini(area.end.y, grid.size.y))
+	for y: int in range(area.position.y, end.y + 1):
+		var runs: Dictionary[Array, int] = {}
+		if y < end.y:
+			var start := area.position.x
+			var current: StringName = &""
+			for x: int in range(area.position.x, end.x + 1):
+				var id: StringName = grid.get_floor_id(level, Vector2i(x, y)) if x < end.x else &""
+				if id == current:
 					continue
-				var wall_id := grid.get_wall_id(level, edge)
-				var mask := 1 << _drawn_class(level, edge)
-				var opening := grid.get_opening(level, edge)
-				if opening == null:
-					_group(groups, [&"wall", wall_id, &"", mask], edge_transform(edge, base))
-				elif opening.first == edge:
-					var at := edge_transform(edge, base, opening.width)
-					# Each meter of a wide one is in its own edge's wall.
-					var around := PackedStringArray()
-					for part: Vector3i in opening.edges():
-						around.append(grid.get_wall_id(level, part))
-					_group(groups, [&"opening", opening.def_id, around, mask], at)
-					if opening.def_id == WallMeshes.SLIDING:
-						_add_slider(chunk, sliding, level, edge, mask, at)
-			_add_post(groups, level, Vector2i(x, y), base)
-	for key: Array in groups:
-		var list: Array[Transform3D] = []
-		list.assign(groups[key])
-		for low: bool in [false, true]:
-			var mesh: ArrayMesh
-			match key[0]:
-				&"wall":
-					mesh = _walls.wall(key[1], low)
-				&"opening":
-					mesh = _walls.opening(key[1], key[2], low)
-				_:
-					mesh = _walls.post(key[1], low, key[0] == &"thin_post")
-			var instance := _add_multimesh(chunk.walls, mesh, list)
-			instance.set_meta(&"mask", key[3])
-			instance.set_meta(&"low", low)
+				if current != &"":
+					var run: Array = [start, x, current]
+					runs[run] = open.get(run, y)
+				start = x
+				current = id
+		for run: Array in open:
+			if not runs.has(run):
+				_group(rects, run[2], Rect2i(run[0], open[run], run[1] - run[0], y - open[run]))
+		open = runs
+	if rects.is_empty():
+		return
+	var mesh := ArrayMesh.new()
+	for id: StringName in rects:
+		var points := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var colors := PackedColorArray()
+		var indices := PackedInt32Array()
+		for rect: Rect2i in rects[id]:
+			var meters := BuildGrid.rect_of(rect)
+			var first := points.size()
+			for corner: Vector2 in [meters.position, Vector2(meters.end.x, meters.position.y), meters.end,
+					Vector2(meters.position.x, meters.end.y)]:
+				points.append(Vector3(corner.x, base + 0.01, corner.y))
+				normals.append(Vector3.UP)
+				uvs.append(corner / WallMeshes.FLOOR_REPEAT)
+				colors.append(Color.WHITE)
+			for offset: int in [0, 1, 2, 0, 2, 3]:
+				indices.append(first + offset)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = points
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_INDEX] = indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _walls.floor_material(id))
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	root.add_child(instance)
+
+
+## Straight stretches of wall as one piece each, then doors, windows and posts. There is one mesh for
+## each set of edges that drop together, at each of the two heights.
+func _add_walls(chunk: Chunk, level: int, area: Rect2i, base: float) -> void:
+	## [mask, low] to the MeshKit of that mesh.
+	var kits: Dictionary[Array, MeshKit] = {}
+	var sliding: Dictionary[int, Array] = {}
+	var end := Vector2i(mini(area.end.x, grid.size.x + 1), mini(area.end.y, grid.size.y + 1))
+	_read_edges(level, Rect2i(area.position - Vector2i.ONE, end - area.position + Vector2i.ONE * 2))
+	for side: int in 2:
+		var along_step := Vector2i(1, 0) if side == Edges.NORTH else Vector2i(0, 1)
+		var across_step := Vector2i.ONE - along_step
+		var along_from := area.position.x if side == Edges.NORTH else area.position.y
+		var along_to := end.x if side == Edges.NORTH else end.y
+		var line_from := area.position.y if side == Edges.NORTH else area.position.x
+		var line_to := end.y if side == Edges.NORTH else end.x
+		for line: int in range(line_from, line_to):
+			var start := along_from
+			## [wall type, mask] of the stretch being collected, empty for none.
+			var current: Array = []
+			for along: int in range(along_from, along_to + 1):
+				var corner := along_step * along + across_step * line
+				var edge := Vector3i(corner.x, corner.y, side)
+				var found: Array = []
+				if along < along_to:
+					var kind: BuildGrid.EdgeKind = _kinds.get(edge, BuildGrid.EdgeKind.NONE)
+					if kind == BuildGrid.EdgeKind.WALL:
+						found = [grid.get_wall_id(level, edge), 1 << _edge_class(level, edge)]
+					elif kind != BuildGrid.EdgeKind.NONE:
+						_add_opening(chunk, kits, sliding, level, edge, base)
+				if found == current and (current.is_empty() or not _has_post(level, corner)):
+					continue
+				if not current.is_empty():
+					_add_stretch(kits, level, side, along_step * start + across_step * line, corner, current, base)
+				start = along
+				current = found
+	_add_posts(chunk, kits, level, area, base)
+	for key: Array in kits:
+		var mesh := kits[key].commit()
+		var instance := MeshInstance3D.new()
+		instance.mesh = mesh
+		instance.set_meta(&"mask", key[0])
+		instance.set_meta(&"low", key[1])
+		chunk.walls.add_child(instance)
 	for mask: int in sliding:
 		_add_leaves(chunk, mask, sliding[mask])
 
 
+static func _kit(kits: Dictionary[Array, MeshKit], mask: int, low: bool) -> MeshKit:
+	var key: Array = [mask, low]
+	if not kits.has(key):
+		kits[key] = MeshKit.new()
+	return kits[key]
+
+
+## Plain wall from one corner to another, stopping short of any post at either.
+func _add_stretch(kits: Dictionary[Array, MeshKit], level: int, side: int, from: Vector2i, to: Vector2i,
+		type: Array, base: float) -> void:
+	var trim_from := WallMeshes.THICK * 0.5 if _has_post(level, from) else 0.0
+	var trim_to := WallMeshes.THICK * 0.5 if _has_post(level, to) else 0.0
+	var a := BuildGrid.corner(from)
+	var b := BuildGrid.corner(to)
+	var ahead := (b - a).normalized()
+	a += ahead * trim_from
+	b -= ahead * trim_to
+	var middle := (a + b) * 0.5
+	var turn := Basis.IDENTITY if side == Edges.NORTH else Basis(Vector3.UP, -PI * 0.5)
+	for low: bool in [false, true]:
+		var kit := _kit(kits, type[1], low)
+		kit.transform = Transform3D(turn, Vector3(middle.x, base, middle.y))
+		_walls.wall(kit, type[0], low, a.distance_to(b))
+
+
+## A door or window, drawn whole by its first edge.
+func _add_opening(chunk: Chunk, kits: Dictionary[Array, MeshKit], sliding: Dictionary[int, Array], level: int,
+		edge: Vector3i, base: float) -> void:
+	var opening := grid.get_opening(level, edge)
+	if opening == null or opening.first != edge:
+		return
+	var mask := 1 << _drawn_class(level, edge)
+	var at := edge_transform(edge, base, opening.width)
+	# Each part of a wide one is in its own edge's wall.
+	var around := PackedStringArray()
+	for part: Vector3i in opening.edges():
+		around.append(grid.get_wall_id(level, part))
+	for low: bool in [false, true]:
+		var kit := _kit(kits, mask, low)
+		kit.transform = at
+		_walls.opening(kit, opening.def_id, around, low)
+	if opening.def_id == WallMeshes.SLIDING:
+		_add_slider(chunk, sliding, level, edge, mask, at)
+
+
+static func _edges_at(corner: Vector2i) -> Array[Vector3i]:
+	# East, west, south and north of the corner.
+	return [Vector3i(corner.x, corner.y, Edges.NORTH), Vector3i(corner.x - 1, corner.y, Edges.NORTH),
+			Vector3i(corner.x, corner.y, Edges.WEST), Vector3i(corner.x, corner.y - 1, Edges.WEST)]
+
+
+func _read_edges(level: int, area: Rect2i) -> void:
+	_kinds.clear()
+	_post_at.clear()
+	for y: int in range(area.position.y, area.end.y):
+		for x: int in range(area.position.x, area.end.x):
+			for side: int in 2:
+				var edge := Vector3i(x, y, side)
+				var kind := grid.get_edge(level, edge)
+				if kind != BuildGrid.EdgeKind.NONE:
+					_kinds[edge] = kind
+
+
+## A post stands where a wall ends, turns or meets another, and beside a door or window. Where a wall
+## just runs on there is none, and nothing stands in the middle of a wide opening.
+func _has_post(level: int, corner: Vector2i) -> bool:
+	if _post_at.has(corner):
+		return _post_at[corner]
+	var edges := _edges_at(corner)
+	var none := BuildGrid.EdgeKind.NONE
+	var east: BuildGrid.EdgeKind = _kinds.get(edges[0], none)
+	var west: BuildGrid.EdgeKind = _kinds.get(edges[1], none)
+	var south: BuildGrid.EdgeKind = _kinds.get(edges[2], none)
+	var north: BuildGrid.EdgeKind = _kinds.get(edges[3], none)
+	var result := east != none or west != none or south != none or north != none
+	# Two in one line, and nothing across.
+	if east != none and west != none and south == none and north == none:
+		result = east != BuildGrid.EdgeKind.WALL or west != BuildGrid.EdgeKind.WALL
+	elif south != none and north != none and east == none and west == none:
+		result = south != BuildGrid.EdgeKind.WALL or north != BuildGrid.EdgeKind.WALL
+	if result and ((east > BuildGrid.EdgeKind.WALL and grid.opening_offset(level, edges[0]) > 0)
+			or (south > BuildGrid.EdgeKind.WALL and grid.opening_offset(level, edges[2]) > 0)):
+		result = false
+	_post_at[corner] = result
+	return result
+
+
 ## The post on a corner takes the look of a full wall there, or else of glass. A half wall meeting a
 ## full one gets a second post inside it, which shows when the full wall is cut away.
-func _add_post(groups: Dictionary[Array, Array], level: int, corner: Vector2i, base: float) -> void:
-	# Nothing stands in the middle of a wide opening.
-	if grid.opening_offset(level, Vector3i(corner.x, corner.y, Edges.NORTH)) > 0 \
-			or grid.opening_offset(level, Vector3i(corner.x, corner.y, Edges.WEST)) > 0:
-		return
+func _add_posts(chunk: Chunk, kits: Dictionary[Array, MeshKit], level: int, area: Rect2i, base: float) -> void:
+	chunk.posts.clear()
+	var corners: Dictionary[Vector2i, bool] = {}
+	for edge: Vector3i in _kinds:
+		var from := Vector2i(edge.x, edge.y)
+		var to := from + (Vector2i(1, 0) if edge.z == Edges.NORTH else Vector2i(0, 1))
+		for corner: Vector2i in [from, to]:
+			if area.has_point(corner):
+				corners[corner] = true
+	for corner: Vector2i in corners:
+		if _has_post(level, corner):
+			chunk.posts[corner] = true
+			_add_post(kits, level, corner, base)
+
+
+func _add_post(kits: Dictionary[Array, MeshKit], level: int, corner: Vector2i, base: float) -> void:
 	var tall: StringName = &""
 	var tall_mask := 0
 	var short: StringName = &""
 	var short_mask := 0
-	for edge: Vector3i in [Vector3i(corner.x, corner.y, 0), Vector3i(corner.x - 1, corner.y, 0),
-			Vector3i(corner.x, corner.y, 1), Vector3i(corner.x, corner.y - 1, 1)]:
-		if grid.get_edge(level, edge) == BuildGrid.EdgeKind.NONE:
+	for edge: Vector3i in _edges_at(corner):
+		if not _kinds.has(edge):
 			continue
 		var id := grid.get_wall_id(level, edge)
 		var def: StructureDef = _walls.structures[id]
@@ -334,11 +515,23 @@ func _add_post(groups: Dictionary[Array, Array], level: int, corner: Vector2i, b
 			if tall == &"" or (_walls.structures[tall].see_through and not def.see_through):
 				tall = id
 			tall_mask |= 1 << _drawn_class(level, edge)
-	var at := Transform3D(Basis.IDENTITY, Vector3(corner.x, base, corner.y))
-	if tall != &"":
-		_group(groups, [&"post", tall, &"", tall_mask], at)
-	if short != &"":
-		_group(groups, [&"thin_post" if tall != &"" else &"post", short, &"", short_mask], at)
+	var meters := BuildGrid.corner(corner)
+	var at := Transform3D(Basis.IDENTITY, Vector3(meters.x, base, meters.y))
+	for low: bool in [false, true]:
+		if tall != &"":
+			var kit := _kit(kits, tall_mask, low)
+			kit.transform = at
+			_walls.post(kit, tall, low)
+		if short != &"":
+			var kit := _kit(kits, short_mask, low)
+			kit.transform = at
+			_walls.post(kit, short, low, tall != &"")
+
+
+## Whether a post is drawn on this corner.
+func has_post(level: int, corner: Vector2i) -> bool:
+	var chunk: Chunk = _chunks.get(Vector3i(corner.x / CHUNK, corner.y / CHUNK, level))
+	return chunk != null and chunk.posts.has(corner)
 
 
 func _add_slider(chunk: Chunk, by_mask: Dictionary[int, Array], level: int, edge: Vector3i, mask: int,
@@ -393,7 +586,7 @@ func _move_doors(delta: float) -> void:
 	var local: Vector3 = transform.affine_inverse() * (_viewer as Vector3)
 	var level := maxi(floori((local.y + 0.1) / LEVEL_HEIGHT), 0)
 	var spot := Vector2(local.x, local.z)
-	var here := Vector2i((spot / CHUNK).floor())
+	var here := Vector2i((spot / (CHUNK * BuildGrid.CELL)).floor())
 	var near: Dictionary[Vector4i, DoorSlider] = _ajar.duplicate()
 	for y: int in range(here.y - 1, here.y + 2):
 		for x: int in range(here.x - 1, here.x + 2):
@@ -414,7 +607,7 @@ func _move_doors(delta: float) -> void:
 			_ajar.erase(key)
 
 
-static func _group(groups: Dictionary, key: Variant, at: Transform3D) -> void:
+static func _group(groups: Dictionary, key: Variant, at: Variant) -> void:
 	if not groups.has(key):
 		groups[key] = []
 	groups[key].append(at)
@@ -438,14 +631,16 @@ func _add_objects(root: Node3D, level: int, area: Rect2i, base: float) -> void:
 
 ## The middle of a run of `width` edges starting at this one, turned to lie along it.
 static func edge_transform(edge: Vector3i, base: float, width: int = 1) -> Transform3D:
-	if edge.z == 0:
-		return Transform3D(Basis.IDENTITY, Vector3(edge.x + width * 0.5, base, edge.y))
-	return Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(edge.x, base, edge.y + width * 0.5))
+	var start := BuildGrid.corner(Vector2i(edge.x, edge.y))
+	var half := width * BuildGrid.CELL * 0.5
+	if edge.z == Edges.NORTH:
+		return Transform3D(Basis.IDENTITY, Vector3(start.x + half, base, start.y))
+	return Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(start.x, base, start.y + half))
 
 
 ## Rotation is quarter turns clockwise seen from above.
 static func object_transform(footprint: Rect2i, turns: int, base: float) -> Transform3D:
-	var center := Vector2(footprint.position) + Vector2(footprint.size) * 0.5
+	var center := BuildGrid.rect_of(footprint).get_center()
 	return Transform3D(Basis(Vector3.UP, -turns * PI * 0.5), Vector3(center.x, base, center.y))
 
 
@@ -462,12 +657,12 @@ static func _add_multimesh(root: Node3D, mesh: Mesh, transforms: Array[Transform
 	return instance
 
 
-## Owned land: a tint, faint cell lines and a bright border.
+## Owned land: grid lines, clear every meter and faint every half, and a bright border. The lines are
+## drawn by a shader, so they stay thin and fade out instead of turning into a mesh from far away.
 func _rebuild_land() -> void:
 	var k := MeshKit.new()
-	var lines := MeshKit.new()
-	var line := Color(1.0, 0.95, 0.6)
 	var border := Color(1.0, 0.8, 0.1)
+	var cell_size := BuildGrid.CELL
 	var any := false
 	for y: int in grid.size.y:
 		for x: int in grid.size.x:
@@ -475,30 +670,45 @@ func _rebuild_land() -> void:
 			if not grid.is_owned(cell):
 				continue
 			any = true
-			lines.slab(x + 0.5, 0.02, y, 1.0, 0.004, 0.02, line)
-			lines.slab(x, 0.02, y + 0.5, 0.02, 0.004, 1.0, line)
+			var low := BuildGrid.corner(cell)
+			var high := BuildGrid.corner(cell + Vector2i.ONE)
 			if not grid.is_owned(cell + Vector2i.UP):
-				k.slab(x + 0.5, 0.02, y, 1.14, 0.06, 0.14, border)
+				k.slab(low.x + cell_size * 0.5, 0.02, low.y, cell_size + 0.14, 0.06, 0.14, border)
 			if not grid.is_owned(cell + Vector2i.DOWN):
-				k.slab(x + 0.5, 0.02, y + 1, 1.14, 0.06, 0.14, border)
+				k.slab(low.x + cell_size * 0.5, 0.02, high.y, cell_size + 0.14, 0.06, 0.14, border)
 			if not grid.is_owned(cell + Vector2i.LEFT):
-				k.slab(x, 0.02, y + 0.5, 0.14, 0.06, 1.14, border)
+				k.slab(low.x, 0.02, low.y + cell_size * 0.5, 0.14, 0.06, cell_size + 0.14, border)
 			if not grid.is_owned(cell + Vector2i.RIGHT):
-				k.slab(x + 1, 0.02, y + 0.5, 0.14, 0.06, 1.14, border)
+				k.slab(high.x, 0.02, low.y + cell_size * 0.5, 0.14, 0.06, cell_size + 0.14, border)
 	if not any:
 		_land.mesh = null
 		return
-	var mesh := lines.commit()
-	var mesh_border := k.commit()
 	var both := ArrayMesh.new()
-	for source: ArrayMesh in [mesh, mesh_border]:
-		both.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, source.surface_get_arrays(0))
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.vertex_color_use_as_albedo = true
-		mat.vertex_color_is_srgb = true
-		if source == mesh:
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color = Color(1, 1, 1, 0.45)
-		both.surface_set_material(both.get_surface_count() - 1, mat)
+	var edge := k.commit()
+	both.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, edge.surface_get_arrays(0))
+	var solid := StandardMaterial3D.new()
+	solid.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	solid.vertex_color_use_as_albedo = true
+	solid.vertex_color_is_srgb = true
+	both.surface_set_material(0, solid)
+
+	var points := PackedVector3Array()
+	for lot: Rect2i in grid.owned:
+		var area := BuildGrid.rect_of(lot)
+		var corners: Array[Vector3] = []
+		for corner: Vector2 in [area.position, Vector2(area.end.x, area.position.y), area.end,
+				Vector2(area.position.x, area.end.y)]:
+			corners.append(Vector3(corner.x, 0.022, corner.y))
+		for index: int in [0, 1, 2, 0, 2, 3]:
+			points.append(corners[index])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	both.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var shader := Shader.new()
+	shader.code = LINE_SHADER
+	var lines := ShaderMaterial.new()
+	lines.shader = shader
+	lines.set_shader_parameter(&"fine_every", cell_size)
+	both.surface_set_material(1, lines)
 	_land.mesh = both

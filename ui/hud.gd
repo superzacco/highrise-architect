@@ -10,13 +10,18 @@ signal resumed
 signal quit_chosen
 signal sensitivity_changed(value: float)
 
+## Where toasts appear, from the top of the window.
+const TOAST_TOP := 70.0
+
 var _world: World
+var _root: Control
 var _money_label: Label
 var _delta_label: Label
 var _time_label: Label
 var _speed_buttons: Array[Button] = []
 var _hint_label: Label
 var bar: BuildBar
+var hands: HandsOverlay
 var _build_button: Button
 var _tip: CursorTip
 var _crosshair: Control
@@ -34,6 +39,7 @@ func setup(world: World, defs: Array[ObjectDef], structures: Array[StructureDef]
 	_world = world
 	_last_balance = world.money.balance
 	var root := Control.new()
+	_root = root
 	root.theme = UiStyle.theme()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
@@ -41,18 +47,23 @@ func setup(world: World, defs: Array[ObjectDef], structures: Array[StructureDef]
 	_add_money(root)
 	_add_speed(root)
 	_add_crosshair(root)
+	hands = HandsOverlay.new()
+	root.add_child(hands)
 	_add_bottom(root, defs, structures)
 	_toast = UiStyle.label("", 20)
 	_toast.add_theme_constant_override(&"outline_size", 6)
 	_toast.add_theme_color_override(&"font_outline_color", Color.BLACK)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(_toast)
-	_toast.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_toast.offset_top = 70.0
+	_toast.theme = root.theme
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip = CursorTip.new()
 	root.add_child(_tip)
 	_pause_menu = PauseMenu.new()
 	root.add_child(_pause_menu)
+	# Outside the root, so that it still shows while the computer is in use.
+	add_child(_toast)
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_toast.offset_top = TOAST_TOP
 	_pause_menu.resumed.connect(func() -> void: resumed.emit())
 	_pause_menu.quit_chosen.connect(func() -> void: quit_chosen.emit())
 	_pause_menu.sensitivity_changed.connect(func(value: float) -> void: sensitivity_changed.emit(value))
@@ -88,6 +99,7 @@ func set_first_person(value: bool) -> void:
 	bar.first_person = value
 	_crosshair.visible = value
 	_targets.visible = value
+	hands.visible = value
 
 
 func set_targets(names: PackedStringArray, selected: int) -> void:
@@ -108,6 +120,17 @@ func toast(text: String) -> void:
 		_toast_tween.kill()
 	_toast_tween = create_tween()
 	_toast_tween.tween_property(_toast, ^"modulate:a", 0.0, 0.5).set_delay(1.0)
+
+
+## Hides everything but toasts while a screen in the world is in use; they then center on this height.
+func set_screen_mode(on: bool, toast_middle: float) -> void:
+	_root.visible = not on
+	_toast.offset_top = toast_middle - _toast.get_minimum_size().y * 0.5 if on else TOAST_TOP
+
+
+## Whether anything but toasts shows.
+func is_shown() -> bool:
+	return _root.visible
 
 
 func set_paused_menu(open: bool) -> void:

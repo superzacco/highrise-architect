@@ -28,10 +28,10 @@ class Aim:
 	var screen := Vector2.ZERO
 
 	func cell() -> Vector2i:
-		return Vector2i(point.floor())
+		return BuildGrid.cell_at(point)
 
 	func corner() -> Vector2i:
-		return Vector2i(point.round())
+		return Vector2i((point / BuildGrid.CELL).round())
 
 
 class _Hits:
@@ -48,7 +48,7 @@ func grid() -> BuildGrid:
 
 
 func base() -> float:
-	return level * GridView.LEVEL_HEIGHT
+	return level * BuildGrid.LEVEL_HEIGHT
 
 
 ## What a screen position points at, or null when it meets nothing. `ignore_id` is looked through.
@@ -102,7 +102,7 @@ func _walk(origin: Vector3, direction: Vector3, limit: float, ignore_id: int) ->
 	var hits := _Hits.new()
 	var size := grid().size
 	var low := Vector3(-HALF_WALL, 0.0, -HALF_WALL)
-	var high := Vector3(size.x + HALF_WALL, WallMeshes.HEIGHT, size.y + HALF_WALL)
+	var high := Vector3(size.x * BuildGrid.CELL + HALF_WALL, WallMeshes.HEIGHT, size.y * BuildGrid.CELL + HALF_WALL)
 	var from := 0.0
 	var to := limit
 	for axis: int in 3:
@@ -118,16 +118,16 @@ func _walk(origin: Vector3, direction: Vector3, limit: float, ignore_id: int) ->
 		return hits
 
 	var start := origin + direction * from
-	var cell := Vector2i(floori(start.x), floori(start.z))
+	var cell := BuildGrid.cell_at(Vector2(start.x, start.z))
 	var step := Vector2i(1 if direction.x > 0.0 else -1, 1 if direction.z > 0.0 else -1)
 	var every := Vector2(INF, INF)
 	var next := Vector2(INF, INF)
 	if absf(direction.x) > 0.000001:
-		every.x = absf(1.0 / direction.x)
-		next.x = (cell.x + maxi(step.x, 0) - origin.x) / direction.x
+		every.x = absf(BuildGrid.CELL / direction.x)
+		next.x = ((cell.x + maxi(step.x, 0)) * BuildGrid.CELL - origin.x) / direction.x
 	if absf(direction.z) > 0.000001:
-		every.y = absf(1.0 / direction.z)
-		next.y = (cell.y + maxi(step.y, 0) - origin.z) / direction.z
+		every.y = absf(BuildGrid.CELL / direction.z)
+		next.y = ((cell.y + maxi(step.y, 0)) * BuildGrid.CELL - origin.z) / direction.z
 	while true:
 		_test_cell(cell, origin, direction, limit, ignore_id, hits)
 		var leaves := minf(next.x, next.y)
@@ -148,9 +148,10 @@ func _test_cell(cell: Vector2i, origin: Vector3, direction: Vector3, limit: floa
 		var height := view.wall_height(level, edge)
 		if height == 0.0:
 			continue
-		var box := AABB(Vector3(edge.x, 0.0, edge.y - HALF_WALL), Vector3(1.0, height, HALF_WALL * 2.0)) \
+		var from := BuildGrid.corner(Vector2i(edge.x, edge.y))
+		var box := AABB(Vector3(from.x, 0.0, from.y - HALF_WALL), Vector3(BuildGrid.CELL, height, HALF_WALL * 2.0)) \
 				if edge.z == Edges.NORTH \
-				else AABB(Vector3(edge.x - HALF_WALL, 0.0, edge.y), Vector3(HALF_WALL * 2.0, height, 1.0))
+				else AABB(Vector3(from.x - HALF_WALL, 0.0, from.y), Vector3(HALF_WALL * 2.0, height, BuildGrid.CELL))
 		var t := _ray_box(origin, direction, box)
 		if t < hits.wall_t and t <= limit:
 			hits.wall_t = t
@@ -159,7 +160,7 @@ func _test_cell(cell: Vector2i, origin: Vector3, direction: Vector3, limit: floa
 	if object_id == -1 or object_id == hits.object_id:
 		return
 	var object := grid().get_object(object_id)
-	var footprint := object.footprint()
+	var footprint := BuildGrid.rect_of(object.footprint())
 	var box := AABB(Vector3(footprint.position.x, 0.0, footprint.position.y),
 			Vector3(footprint.size.x, world.defs[object.def_id].height, footprint.size.y))
 	var t := _ray_box(origin, direction, box)
@@ -170,7 +171,11 @@ func _test_cell(cell: Vector2i, origin: Vector3, direction: Vector3, limit: floa
 		hits.object_id = object_id
 
 
+## A ray running exactly along a face, parallel to it, would otherwise pass through the box.
 static func _ray_box(origin: Vector3, direction: Vector3, box: AABB) -> float:
+	for axis: int in 3:
+		if absf(direction[axis]) < 0.000001:
+			direction[axis] = 0.000001
 	var hit: Variant = box.intersects_ray(origin, direction)
 	if hit == null:
 		return INF
@@ -179,8 +184,8 @@ static func _ray_box(origin: Vector3, direction: Vector3, box: AABB) -> float:
 
 ## The edge closest to a point.
 static func nearest_edge(point: Vector2) -> Vector3i:
-	var cell := Vector2i(point.floor())
-	var inner := point - Vector2(cell)
+	var cell := BuildGrid.cell_at(point)
+	var inner := point / BuildGrid.CELL - Vector2(cell)
 	var distances: Array[float] = [inner.y, 1.0 - inner.y, inner.x, 1.0 - inner.x]
 	var edges: Array[Vector3i] = [
 		Vector3i(cell.x, cell.y, 0), Vector3i(cell.x, cell.y + 1, 0),
@@ -189,19 +194,31 @@ static func nearest_edge(point: Vector2) -> Vector3i:
 	return edges[distances.find(distances.min())]
 
 
+## The point halfway along an edge.
+static func edge_middle(edge: Vector3i) -> Vector2:
+	var half := Vector2(0.5, 0.0) if edge.z == Edges.NORTH else Vector2(0.0, 0.5)
+	return (Vector2(edge.x, edge.y) + half) * BuildGrid.CELL
+
+
+## How far a point is from the line an edge lies on.
+static func distance_across(point: Vector2, edge: Vector3i) -> float:
+	var middle := edge_middle(edge)
+	return absf(point.y - middle.y) if edge.z == Edges.NORTH else absf(point.x - middle.x)
+
+
 ## The existing wall closest to a point, so doors and windows don't need precise aim.
 func nearest_wall(point: Vector2, reach: float) -> Vector3i:
 	var best := nearest_edge(point)
 	var best_distance := reach
-	var cell := Vector2i(point.floor())
-	for y: int in range(cell.y - 1, cell.y + 3):
-		for x: int in range(cell.x - 1, cell.x + 3):
+	var cell := BuildGrid.cell_at(point)
+	var around := ceili(reach / BuildGrid.CELL)
+	for y: int in range(cell.y - around, cell.y + around + 2):
+		for x: int in range(cell.x - around, cell.x + around + 2):
 			for side: int in 2:
 				var edge := Vector3i(x, y, side)
 				if grid().get_edge(level, edge) == BuildGrid.EdgeKind.NONE:
 					continue
-				var middle := Vector2(x + 0.5, y) if side == 0 else Vector2(x, y + 0.5)
-				var distance := point.distance_to(middle)
+				var distance := point.distance_to(edge_middle(edge))
 				if distance < best_distance:
 					best_distance = distance
 					best = edge

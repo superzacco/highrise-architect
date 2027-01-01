@@ -13,8 +13,8 @@ enum FloorKind { NONE, BASIC }
 
 const CHUNK := 16
 ## Meters per cell. Everything that turns cells into meters or back goes through this.
-const CELL := 1.0
-const LEVEL_HEIGHT := 3.0
+const CELL := 0.5
+const LEVEL_HEIGHT := 2.75
 
 
 class Chunk:
@@ -70,6 +70,25 @@ func _init(grid_id: int, cell_size: Vector2i, grid_origin: Vector3 = Vector3.ZER
 	size = cell_size
 	origin = grid_origin
 	yaw = grid_yaw
+
+
+## The cell a point in grid space (meters) lies in.
+static func cell_at(point: Vector2) -> Vector2i:
+	return Vector2i((point / CELL).floor())
+
+
+static func cell_center(cell: Vector2i) -> Vector2:
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
+
+
+## The corner of a cell with the lowest x and y, in meters.
+static func corner(cell: Vector2i) -> Vector2:
+	return Vector2(cell) * CELL
+
+
+## The area a rectangle of cells covers, in meters.
+static func rect_of(cells: Rect2i) -> Rect2:
+	return Rect2(corner(cells.position), Vector2(cells.size) * CELL)
 
 
 func get_transform() -> Transform3D:

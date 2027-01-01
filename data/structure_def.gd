@@ -11,9 +11,10 @@ const DEFAULT_FLOOR := &"tile_floor"
 @export var id: StringName
 @export var display_name: String = ""
 @export var kind: Kind = Kind.WALL
-## Cents per wall edge or floor cell, or for a whole door or window.
+## Cents per meter of wall or square meter of floor, or for a whole door or window. unit_price() gives
+## what one edge or cell costs.
 @export var price: int = 0
-## Doors and windows: how many wall edges in a row they take up.
+## Doors and windows: how many wall edges, each one cell long, in a row they take up.
 @export var width: int = 1
 ## Doors: only the owner and staff may use it.
 @export var staff_only: bool = false
@@ -25,6 +26,16 @@ const DEFAULT_FLOOR := &"tile_floor"
 @export var height: float = 0.0
 ## Placeholder look.
 @export var color: Color = Color.WHITE
+
+
+## What one piece of it costs, in cents: a wall edge, a floor cell, or a whole door or window.
+func unit_price() -> int:
+	match kind:
+		Kind.WALL:
+			return roundi(price * BuildGrid.CELL)
+		Kind.FLOOR:
+			return roundi(price * BuildGrid.CELL * BuildGrid.CELL)
+	return price
 
 
 ## Every type in the data folder, ordered by id so that the result never depends on the file system.

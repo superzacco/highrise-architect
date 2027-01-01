@@ -5,6 +5,9 @@ extends RefCounted
 static var _solid_material: StandardMaterial3D
 static var _glass_material: StandardMaterial3D
 
+## Applied to every box added from now on. Quarter turns and moves only, as boxes stay boxes.
+var transform := Transform3D.IDENTITY
+
 var _solid := SurfaceTool.new()
 var _glass := SurfaceTool.new()
 var _solid_count := 0
@@ -37,6 +40,8 @@ static func glass_material() -> StandardMaterial3D:
 
 ## Box from its center and full size.
 func box(center: Vector3, size: Vector3, color: Color, material: Material = null) -> void:
+	center = transform * center
+	size = (transform.basis * size).abs()
 	if material == null or material == solid_material():
 		_add(_solid, _solid_count, center, size, color)
 		_solid_count += 24
@@ -51,7 +56,7 @@ func box(center: Vector3, size: Vector3, color: Color, material: Material = null
 
 
 func glass(center: Vector3, size: Vector3) -> void:
-	_add(_glass, _glass_count, center, size, Color.WHITE)
+	_add(_glass, _glass_count, transform * center, (transform.basis * size).abs(), Color.WHITE)
 	_glass_count += 24
 
 

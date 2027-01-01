@@ -16,8 +16,25 @@ const WALL_SNAP := 1.2
 const CLICK_SLOP := 8.0
 ## Furthest the grabbed point may be from what was grabbed, in meters.
 const MAX_GRAB := 2.0
-## How far past a boundary the aim has to go, in meters, before a wide opening moves over.
+## How far past a boundary the aim has to go, as a part of one edge, before a wide opening moves over.
 const OPENING_STICK := 0.08
+## How far furniture slides to fit: half its own size and this much more, in meters along each axis.
+const SLIDE_EXTRA := 0.5
+## How much nearer another place has to be before furniture moves over to it, in meters.
+const SLIDE_STICK := 0.08
+## What furniture slides away from. Anything else, money above all, leaves it where it was aimed.
+const SLIDES_FROM: PackedStringArray = [Builder.WALL_IN_WAY, Builder.OCCUPIED, Builder.OBJECT_IN_WAY]
+## A drag asks for a row once it is this long along it: meters (more along a piece's short side) and
+## pixels on screen.
+const ROW_METERS := 0.5
+const ROW_METERS_SHORT_SIDE := 0.75
+const ROW_PIXELS := 24.0
+## After buying furniture, how far the aim has to go before a click buys again: meters, and pixels
+## on screen where there is a cursor, so that the second half of a double click buys nothing.
+const AGAIN_METERS := 0.25
+const AGAIN_PIXELS := 8.0
+## This far in meters counts without the cursor moving, as when the camera was panned.
+const AGAIN_PANNED := 1.0
 
 var target: ActiveGrid
 var preview: BuildPreview
@@ -54,6 +71,16 @@ var _grab_turns := 0
 var _wide_key: Array = []
 var _wide_pointed := 0
 var _wide_first := 0
+## The last place furniture slid to, and what it was for.
+var _slid_key: Array = []
+var _slid_cell := Vector2i.ZERO
+## Where furniture was last bought, until the aim has moved off it; else null.
+var _bought: ActiveGrid.Aim
+
+
+func _ready() -> void:
+	# Once something is gone its spot may be wanted again, so buying needs no move first.
+	target.world.build.object_removed.connect(func(_grid_id: int, _object: PlacedObject) -> void: _bought = null)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -128,6 +155,7 @@ func select_furniture(id: StringName) -> void:
 ## Takes up a tool, with the thing it builds if one is given.
 func arm(value: Tool, id: StringName = &"") -> void:
 	set_build_mode(true)
+	_bought = null
 	_release_held()
 	_dragging = false
 	tool = value
@@ -184,6 +212,7 @@ func back() -> bool:
 
 
 func rotate_item() -> void:
+	_bought = null
 	turns = (turns + 1) % 4
 
 
@@ -235,8 +264,22 @@ func release() -> void:
 	if not _dragging:
 		return
 	_dragging = false
-	if _plan != null:
-		_plan.apply()
+	if _plan == null or (tool == Tool.FURNITURE and not is_holding() and _not_moved_since_buying(_aim)):
+		return
+	_plan.apply()
+	if tool == Tool.FURNITURE and not is_holding() and _plan.ok:
+		_bought = _aim
+
+
+func _not_moved_since_buying(aim: ActiveGrid.Aim) -> bool:
+	if _bought == null or aim == null or aim.camera != _bought.camera:
+		return false
+	var meters := aim.point.distance_to(_bought.point)
+	var moved := meters >= AGAIN_METERS and (not view_is_overhead or meters >= AGAIN_PANNED
+			or aim.screen.distance_to(_bought.screen) >= AGAIN_PIXELS)
+	if moved:
+		_bought = null
+	return not moved
 
 
 ## Delete key: sells what is carried, or what is under the cursor.
@@ -280,8 +323,7 @@ func _aimed_edge(aim: ActiveGrid.Aim) -> Vector3i:
 	if aim.wall.z >= 0:
 		return aim.wall
 	var near := ActiveGrid.nearest_edge(aim.point)
-	var across := absf(aim.point.y - near.y) if near.z == Edges.NORTH else absf(aim.point.x - near.x)
-	if across < 0.2 and target.grid().get_edge(target.level, near) != BuildGrid.EdgeKind.NONE:
+	if ActiveGrid.distance_across(aim.point, near) < 0.2 and target.grid().get_edge(target.level, near) != BuildGrid.EdgeKind.NONE:
 		return near
 	return Vector3i(0, 0, -1)
 
@@ -300,7 +342,7 @@ func _opening_first(def: StructureDef, aim: ActiveGrid.Aim) -> Vector3i:
 	var north := edge.z == Edges.NORTH
 	var pointed := edge.x if north else edge.y
 	var line := edge.y if north else edge.x
-	var along := aim.point.x if north else aim.point.y
+	var along := (aim.point.x if north else aim.point.y) / BuildGrid.CELL
 	var key: Array = [def.id, target.grid_id, target.level, edge.z, line]
 	var resting := key == _wide_key
 	# The edge pointed at holds on too, or resting on a corner could swap sides.
@@ -355,13 +397,13 @@ func _pick_up(aim: ActiveGrid.Aim) -> void:
 	turns = object.rotation
 	_grab = aim
 	_grab_turns = turns
-	var footprint := object.footprint()
-	var middle := Vector2(footprint.position) + Vector2(footprint.size) * 0.5
+	var footprint := BuildGrid.rect_of(object.footprint())
+	var middle := footprint.get_center()
 	if aim.grounded and aim.point.distance_to(aim.object_point) <= MAX_GRAB:
 		_grab_offset = aim.point - middle
 	else:
 		# Grabbed at a shallow angle: the floor behind is no use as a handle.
-		var half := Vector2(footprint.size) * 0.5
+		var half := footprint.size * 0.5
 		_grab_offset = (aim.object_point - middle).clamp(-half, half)
 	target.view.set_hidden_object(object_id)
 	state_changed.emit()
@@ -407,6 +449,14 @@ func _make_plan(aim: ActiveGrid.Aim) -> BuildPlan:
 			if not target.world.defs.has(def_id):
 				return null
 			var def := target.world.defs[def_id]
+			if _not_moved_since_buying(aim):
+				# No sliding on to the next place. What won't fit here still says why.
+				var here := BuildPlan.cell_for(def, _own_point(aim), turns)
+				var why := _placing_problem(def, here, turns, -1)
+				if why == "" or why == Builder.NO_MONEY:
+					return null
+				var cells: Array[Vector2i] = [here]
+				return BuildPlan.furniture(target, def, cells, turns, preview)
 			return BuildPlan.furniture(target, def, _row(def, start, aim), turns, preview)
 		Tool.BULLDOZE:
 			# Releasing on the same piece of furniture is a click too.
@@ -433,8 +483,8 @@ func _hover_object(aim: ActiveGrid.Aim) -> BuildPlan:
 	if aim.object_id == -1 or not (build_mode or view_is_overhead):
 		return null
 	var object := target.grid().get_object(aim.object_id)
-	var footprint := object.footprint()
-	var center := Vector2(footprint.position) + Vector2(footprint.size) * 0.5
+	var footprint := BuildGrid.rect_of(object.footprint())
+	var center := footprint.get_center()
 	preview.add_box(Vector3(center.x, target.base() + 0.03, center.y),
 			Vector3(footprint.size.x + 0.1, 0.03, footprint.size.y + 0.1), true)
 	var plan := BuildPlan.new()
@@ -458,15 +508,110 @@ func _within_slop(press: ActiveGrid.Aim, aim: ActiveGrid.Aim) -> bool:
 
 
 func _carry_cell(object: PlacedObject, def: ObjectDef, aim: ActiveGrid.Aim) -> Vector2i:
-	var footprint := object.footprint()
-	var middle := Vector2(footprint.position) + Vector2(footprint.size) * 0.5
+	var middle := BuildGrid.rect_of(object.footprint()).get_center()
 	if not _within_slop(_grab, aim):
 		# The handle turns with the item: clockwise from above, x goes to y.
 		var offset := _grab_offset
 		for i: int in posmod(turns - _grab_turns, 4):
 			offset = Vector2(-offset.y, offset.x)
-		middle = aim.point - offset
-	return BuildPlan.cell_for(def, middle, turns)
+		middle = _own_point(aim) - offset
+	return _fit_cell(def, middle, turns, object.id, _own_point(aim))
+
+
+## The point aimed at. A wall on the lot line hides the strip of floor just inside it, or is seen from
+## outside, and then the floor point found is off the lot. Pointing at your wall means your side of it.
+func _own_point(aim: ActiveGrid.Aim) -> Vector2:
+	var grid := target.grid()
+	if aim.wall.z < 0 or grid.is_owned(BuildGrid.cell_at(aim.point)):
+		return aim.point
+	var across := aim.point
+	var middle := ActiveGrid.edge_middle(aim.wall)
+	if aim.wall.z == Edges.NORTH:
+		across.y = middle.y * 2.0 - across.y
+	else:
+		across.x = middle.x * 2.0 - across.x
+	return across if grid.is_owned(BuildGrid.cell_at(across)) else aim.point
+
+
+## The corner cell for furniture aimed at a point: centered on it, or if a wall or other furniture is
+## in the way there, the nearest place that takes it on the same side of the walls. With none close,
+## it stays at the point, to be refused there. `moved` is the piece being carried, or -1, and `cursor`
+## what is pointed at, where that isn't the middle of the piece.
+##
+## A piece sticking out over the lot line slides in too, unless what is pointed at isn't yours: the
+## sim says that before it looks at walls.
+func _fit_cell(def: ObjectDef, point: Vector2, turned: int, moved: int = -1,
+		cursor: Vector2 = Vector2.INF) -> Vector2i:
+	var aimed := BuildPlan.cell_for(def, point, turned)
+	var why := _placing_problem(def, aimed, turned, moved)
+	var from := point if cursor == Vector2.INF else cursor
+	var over_the_line := why == Builder.NOT_YOURS and target.grid().is_owned(BuildGrid.cell_at(from))
+	if not SLIDES_FROM.has(why) and not over_the_line:
+		return aimed
+	# Walls are checked from a cell of yours.
+	if target.grid().is_owned(BuildGrid.cell_at(point)):
+		from = point
+	var size := BuildPlan.rotated_size(def, turned)
+	var half := Vector2(size) * BuildGrid.CELL * 0.5
+	var limit := half + Vector2.ONE * SLIDE_EXTRA
+	var low := Vector2i(((point - half - limit) / BuildGrid.CELL).floor())
+	var high := Vector2i(((point - half + limit) / BuildGrid.CELL).ceil())
+	var places: Array = []
+	for y: int in range(low.y, high.y + 1):
+		for x: int in range(low.x, high.x + 1):
+			var off := Vector2(x, y) * BuildGrid.CELL + half - point
+			if absf(off.x) <= limit.x and absf(off.y) <= limit.y:
+				places.append([off.length(), y, x])
+	places.sort()
+
+	var key: Array = [def.id, turned, moved, target.grid_id, target.level]
+	var chosen := aimed
+	var nearest := INF
+	for place: Array in places:
+		var cell := Vector2i(place[2], place[1])
+		if _takes(def, from, cell, turned, moved):
+			chosen = cell
+			nearest = place[0]
+			break
+	if nearest == INF:
+		return aimed
+	if key == _slid_key and _slid_cell != chosen:
+		var off := Vector2(_slid_cell) * BuildGrid.CELL + half - point
+		if off.length() <= nearest + SLIDE_STICK and absf(off.x) <= limit.x and absf(off.y) <= limit.y \
+				and _takes(def, from, _slid_cell, turned, moved):
+			chosen = _slid_cell
+	_slid_key = key
+	_slid_cell = chosen
+	return chosen
+
+
+## Whether furniture can go there without crossing a wall from the point. Money doesn't count.
+func _takes(def: ObjectDef, point: Vector2, cell: Vector2i, turned: int, moved: int) -> bool:
+	var why := _placing_problem(def, cell, turned, moved)
+	if why != "" and why != Builder.NO_MONEY:
+		return false
+	var from := BuildGrid.cell_at(point)
+	var to := from.clamp(cell, cell + BuildPlan.rotated_size(def, turned) - Vector2i.ONE)
+	# Both ways round a corner have to be open.
+	return _open_path(from, Vector2i(to.x, from.y), to) and _open_path(from, Vector2i(from.x, to.y), to)
+
+
+func _open_path(from: Vector2i, by: Vector2i, to: Vector2i) -> bool:
+	var cell := from
+	for goal: Vector2i in [by, to]:
+		while cell != goal:
+			var next := cell + (goal - cell).sign()
+			if target.grid().get_edge(target.level, Edges.between(cell, next)) != BuildGrid.EdgeKind.NONE:
+				return false
+			cell = next
+	return true
+
+
+func _placing_problem(def: ObjectDef, cell: Vector2i, turned: int, moved: int) -> String:
+	var build := target.world.build
+	if moved == -1:
+		return build.check_place_object(target.grid_id, target.level, def.id, cell, turned).reason
+	return build.check_move_object(target.grid_id, moved, target.level, cell, turned).reason
 
 
 ## A click takes just the thing that was pressed; a drag takes the whole area.
@@ -477,9 +622,7 @@ func _bulldoze_plan(start: ActiveGrid.Aim, aim: ActiveGrid.Aim, clicked: bool) -
 		var edge := start.wall
 		if edge.z < 0:
 			var near := ActiveGrid.nearest_edge(start.point)
-			var middle := Vector2(near.x + 0.5, near.y) if near.z == 0 else Vector2(near.x, near.y + 0.5)
-			var across := absf(start.point.y - middle.y) if near.z == 0 else absf(start.point.x - middle.x)
-			if across < 0.2:
+			if ActiveGrid.distance_across(start.point, near) < 0.2:
 				edge = near
 		if edge.z >= 0 and target.grid().get_edge(target.level, edge) != BuildGrid.EdgeKind.NONE:
 			return BuildPlan.remove_wall(target, edge, preview)
@@ -489,18 +632,36 @@ func _bulldoze_plan(start: ActiveGrid.Aim, aim: ActiveGrid.Aim, clicked: bool) -
 
 ## Copies of the furniture side by side from where the drag started, along the longer direction.
 func _row(def: ObjectDef, start: ActiveGrid.Aim, aim: ActiveGrid.Aim) -> Array[Vector2i]:
-	var first := BuildPlan.cell_for(def, start.point, turns)
+	var first := _fit_cell(def, _own_point(start), turns)
 	var cells: Array[Vector2i] = [first]
 	var drag := aim.point - start.point
 	var size := BuildPlan.rotated_size(def, turns)
 	var along_x := absf(drag.x) >= absf(drag.y)
-	var length := drag.x if along_x else drag.y
-	var spacing := size.x if along_x else size.y
-	var step := Vector2i(spacing, 0) if along_x else Vector2i(0, spacing)
-	var count := mini(int((absf(length) + 0.5) / spacing), 30)
-	for i: int in range(1, count + 1):
-		cells.append(first + step * i * int(signf(length)))
+	var length := absf(drag.x if along_x else drag.y)
+	var cells_each := size.x if along_x else size.y
+	var step := Vector2i(cells_each, 0) if along_x else Vector2i(0, cells_each)
+	var spacing := cells_each * BuildGrid.CELL
+	var short_side := cells_each < (size.y if along_x else size.x)
+	var first_at := maxf(ROW_METERS_SHORT_SIDE if short_side else ROW_METERS, spacing - minf(spacing * 0.5, 0.5))
+	if length < first_at - 0.001:
+		return cells
+	var along := Vector2(drag.x, 0.0) if along_x else Vector2(0.0, drag.y)
+	if _pixels(start.point, start.point + along, aim.camera) < ROW_PIXELS:
+		return cells
+	var way := int(signf(drag.x if along_x else drag.y))
+	for i: int in range(1, mini(floori((length - first_at + 0.001) / spacing) + 1, 30) + 1):
+		cells.append(first + step * i * way)
 	return cells
+
+
+## How far apart two floor points are on screen.
+func _pixels(a: Vector2, b: Vector2, camera: Camera3D) -> float:
+	var to_world := target.grid().get_transform()
+	var from := to_world * Vector3(a.x, target.base(), a.y)
+	var to := to_world * Vector3(b.x, target.base(), b.y)
+	if camera.is_position_behind(from) or camera.is_position_behind(to):
+		return INF
+	return camera.unproject_position(from).distance_to(camera.unproject_position(to))
 
 
 static func _area(a: Vector2i, b: Vector2i) -> Rect2i:

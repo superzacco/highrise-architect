@@ -2,11 +2,14 @@ class_name World
 extends RefCounted
 ## The whole simulation. Make one, call start_shop(), then advance() every frame.
 
-const GRID_SIZE := Vector2i(48, 48)
+## All in cells. The grid is 48 x 48 m.
+const GRID_SIZE := Vector2i(96, 96)
 ## The starting corner lot, 12 x 12 m, centered on the world origin.
-const START_LOT := Rect2i(18, 18, 12, 12)
-const SHOP := Rect2i(19, 19, 9, 7)
-const BACK_ROOM := Rect2i(19, 19, 3, 3)
+const START_LOT := Rect2i(36, 36, 24, 24)
+## 9 x 7 m, its street side to the south.
+const SHOP := Rect2i(38, 38, 18, 14)
+## 3 x 3 m in the shop's north-east corner, so that trucks can unload behind it.
+const BACK_ROOM := Rect2i(50, 38, 6, 6)
 
 var clock: Clock
 var money: Money
@@ -14,6 +17,8 @@ var build: Builder
 var paths: Paths
 var stock: Stock
 var prices: Prices
+var people: People
+var shop: Shop
 var grids: Array[BuildGrid] = []
 var rng := RandomNumberGenerator.new()
 var defs: Dictionary[StringName, ObjectDef] = {}
@@ -39,6 +44,8 @@ func _init(object_defs: Array[ObjectDef], seed_value: int) -> void:
 	paths = Paths.new(grids, defs)
 	prices = Prices.new(products)
 	stock = Stock.new(grids, build, money, clock, defs, products)
+	people = People.new(paths, clock, rng, grids)
+	shop = Shop.new(grids, build, paths, people, stock, prices, money, clock, rng, products)
 
 
 ## The corner lot with the run-down shop. Call once on a new world.
@@ -59,15 +66,18 @@ func start_shop() -> void:
 		if grid.get_edge(0, edge) == BuildGrid.EdgeKind.NONE:
 			grid.write_wall(0, edge, BuildGrid.EdgeKind.WALL, old)
 
-	# Back room door in its east wall, then the street door and window on the south side.
-	grid.write_opening(0, Edges.west(Vector2i(22, 20)), BuildGrid.EdgeKind.DOOR, old)
-	grid.write_opening(0, Edges.south(Vector2i(24, 25)), BuildGrid.EdgeKind.DOOR, old)
-	grid.write_opening(0, Edges.south(Vector2i(21, 25)), BuildGrid.EdgeKind.WINDOW, old)
+	# Staff doors from the shop into the back room, and from there to the outside. Then the
+	# street door and window on the south side.
+	_cut_opening(grid, Edges.west(Vector2i(50, 40)), &"staff_door")
+	_cut_opening(grid, Edges.west(Vector2i(56, 40)), &"staff_door")
+	_cut_opening(grid, Edges.north(Vector2i(48, 52)), &"door")
+	_cut_opening(grid, Edges.north(Vector2i(42, 52)), &"window")
 
-	build.add_starting_object(0, 0, &"computer_desk", Vector2i(19, 19), 0)
-	build.add_starting_object(0, 0, &"dry_shelf", Vector2i(24, 19), 0)
-	build.add_starting_object(0, 0, &"till", Vector2i(25, 24), 0)
-	build.add_starting_object(0, 0, &"dumpster", Vector2i(29, 20), 1)
+	build.add_starting_object(0, 0, &"computer_desk", Vector2i(51, 38), 0)
+	build.add_starting_object(0, 0, &"dry_shelf", Vector2i(44, 38), 0)
+	build.add_starting_object(0, 0, &"till", Vector2i(51, 48), 0)
+	build.add_starting_object(0, 0, &"delivery_spot", Vector2i(56, 38), 0)
+	build.add_starting_object(0, 0, &"dumpster", Vector2i(58, 44), 1)
 	stock.add_starting_boxes()
 	# Last, as the shop above is written without signals: nothing may look at it before it's done.
 	money.earn(SimTuning.START_MONEY, &"start")
@@ -100,6 +110,19 @@ func advance(real_delta: float) -> void:
 func tick() -> void:
 	clock.step()
 	stock.step()
+	shop.step()
+	people.step()
+	shop.react()
+
+
+## Puts a door or window of the starting shop into wall that is already there.
+func _cut_opening(grid: BuildGrid, first: Vector3i, def_id: StringName) -> void:
+	var def: StructureDef = structures[def_id]
+	var kind: BuildGrid.EdgeKind = (BuildGrid.EdgeKind.DOOR if def.kind == StructureDef.Kind.DOOR
+			else BuildGrid.EdgeKind.WINDOW)
+	var edges: Array[Vector3i] = Builder.opening_edges(first, def.width)
+	for i: int in edges.size():
+		grid.write_opening(0, edges[i], kind, Builder.OLD_TICK, def.id, i)
 
 
 func get_grid(grid_id: int) -> BuildGrid:
@@ -107,3 +130,8 @@ func get_grid(grid_id: int) -> BuildGrid:
 		if grid.id == grid_id:
 			return grid
 	return null
+
+
+## How far it is from the last tick to the next, 0 to 1, for smooth movement. Stays put while paused.
+func tick_fraction() -> float:
+	return clampf(_pending_ticks, 0.0, 1.0)

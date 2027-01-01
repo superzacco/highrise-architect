@@ -8,5 +8,6 @@ id = &"window"
 display_name = "Window"
 kind = 3
 price = 4000
+width = 2
 color = Color(0.93, 0.93, 0.9, 1)
 

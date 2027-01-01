@@ -21,6 +21,12 @@ var aim_override: Variant = null
 var settings_path := UserSettings.DEFAULT_PATH
 
 var _settings: UserSettings
+var _computers: ComputerScreens
+var _hands: Hands
+var _stock_views: Array[StockView] = []
+var _people_view: PeopleView
+var _till_view: TillView
+var _till_work: TillWork
 
 var _glide: CameraGlide
 var _hud: Hud
@@ -47,6 +53,10 @@ func _ready() -> void:
 		add_child(view)
 		view.setup(grid, world.defs, walls, objects)
 		_views.append(view)
+		var goods := StockView.new()
+		add_child(goods)
+		goods.setup(world, grid)
+		_stock_views.append(goods)
 
 	var preview := BuildPreview.new()
 	add_child(preview)
@@ -62,7 +72,7 @@ func _ready() -> void:
 	player = PLAYER_SCENE.instantiate()
 	add_child(player)
 	player.setup(world)
-	player.teleport(_start_position(), START_FACING)
+	_place_player()
 
 	target = ActiveGrid.new()
 	target.world = world
@@ -87,6 +97,29 @@ func _ready() -> void:
 	_hud.resumed.connect(_close_menu)
 	_hud.quit_chosen.connect(get_tree().quit)
 	_setup_settings()
+	_hands = Hands.new()
+	add_child(_hands)
+	_hands.setup(world, player, _hud.hands)
+	_hands.hint_changed.connect(_refresh_ui)
+	_people_view = PeopleView.new()
+	add_child(_people_view)
+	_people_view.setup(world)
+	_till_view = TillView.new()
+	add_child(_till_view)
+	_till_view.setup(world)
+	# After the hands, so that the till hears clicks first.
+	_till_work = TillWork.new()
+	add_child(_till_work)
+	_till_work.setup(world, player, tool, _till_view)
+	_till_work.hint_changed.connect(_refresh_ui)
+	# Added after everything else that reads input, so that a screen in use gets the mouse first.
+	_computers = ComputerScreens.new()
+	add_child(_computers)
+	_computers.setup(world, player)
+	_computers.entered.connect(_on_computer.bind(true))
+	_computers.left.connect(_on_computer.bind(false))
+	_hands.used.connect(func(object_id: int) -> void: _computers.try_enter(target.grid_id, object_id))
+	world.stock.delivered.connect(_on_delivered)
 	player.interaction.targets_changed.connect(_hud.set_targets)
 	tool.state_changed.connect(_refresh_ui)
 	_refresh_ui()
@@ -148,7 +181,7 @@ func _physics_process(_delta: float) -> void:
 
 func _report_owner_spot() -> void:
 	var local := target.grid().get_transform().affine_inverse() * player.global_position
-	var level := maxi(floori((local.y + 0.1) / GridView.LEVEL_HEIGHT), 0)
+	var level := maxi(floori((local.y + 0.1) / BuildGrid.LEVEL_HEIGHT), 0)
 	world.set_owner_spot(target.grid_id, level, Vector2(local.x, local.z))
 
 
@@ -257,7 +290,7 @@ func _close_menu() -> void:
 func _update_mouse_mode() -> void:
 	if _taking_shots:
 		return
-	var free := is_overhead or _menu_open or tool.menu_open
+	var free := is_overhead or _menu_open or tool.menu_open or _computers.is_in_use()
 	var wanted := Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 	if Input.mouse_mode != wanted:
 		Input.mouse_mode = wanted
@@ -284,11 +317,36 @@ func _update_aim() -> void:
 			and not tool.menu_open and not _menu_open:
 		text = "Aim at the floor"
 		color = UiStyle.BAD
+	if text == "" and not is_overhead:
+		text = _hands.tip
+		color = UiStyle.BAD
 	_hud.show_tip(text, color, screen, not is_overhead)
 
 
+func _on_computer(in_use: bool) -> void:
+	# In the empty middle of the desktop's top bar, once the screen fills the window.
+	var view := get_viewport().get_visible_rect().size
+	var size := Vector2(ComputerDesktop.SIZE)
+	var drawn := minf(view.x / size.x, view.y / size.y) * ComputerScreens.FILL
+	var bar_middle := (view.y - size.y * drawn) * 0.5 + ComputerDesktop.TOP * 0.5 * drawn
+	_hud.set_screen_mode(in_use, bar_middle)
+	_till_work.set_screen_mode(in_use)
+	tool.enabled = not in_use
+	if not in_use:
+		_refresh_ui()
+
+
+func _on_delivered(boxes: int) -> void:
+	_hud.toast("Delivery: %d %s" % [boxes, "box" if boxes == 1 else "boxes"])
+
+
 func _refresh_ui() -> void:
+	_computers.set_hidden_object(tool.held_object)
+	_till_view.set_hidden_object(tool.held_object)
+	for goods: StockView in _stock_views:
+		goods.set_hidden_object(tool.held_object)
 	player.interaction.enabled = not (tool.build_mode or tool.is_holding())
+	_hands.enabled = player.interaction.enabled
 	tool.menu_open = _hud.bar.open_tab != -1
 	_hud.set_tool_state(tool.build_mode, is_overhead)
 	_hud.bar.note_armed(tool.tool, tool.structure_id, tool.def_id)
@@ -322,6 +380,10 @@ func _hint() -> String:
 		return "1-5 tabs    Click furniture to move it    C copy    Del sell    B done    " + view_key
 	if is_overhead:
 		return "WASD or middle-drag pan    Right-drag rotate    Wheel zoom    V walls    Click furniture to move it    B build    " + view_key
+	if _till_work.hint != "":
+		return _till_work.hint + "    B build    Tab overhead"
+	if _hands.hint != "":
+		return _hands.hint + "    B build    Tab overhead"
 	return "WASD move    Shift sprint    Space jump    Ctrl crouch    B build    Tab overhead    Esc menu"
 
 
@@ -341,68 +403,66 @@ func _lot_rect() -> Rect2:
 	var first := true
 	for grid: BuildGrid in world.grids:
 		var to_world := grid.get_transform()
-		for y: int in grid.size.y:
-			for x: int in grid.size.x:
-				if not grid.is_owned(Vector2i(x, y)):
-					continue
-				for corner: Vector2i in [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x, y + 1), Vector2i(x + 1, y + 1)]:
-					var point := to_world * Vector3(corner.x, 0.0, corner.y)
-					if first:
-						result = Rect2(point.x, point.z, 0.0, 0.0)
-						first = false
-					result = result.expand(Vector2(point.x, point.z))
+		for lot: Rect2i in grid.owned:
+			var area := BuildGrid.rect_of(lot)
+			for corner: Vector2 in [area.position, Vector2(area.end.x, area.position.y), area.end,
+					Vector2(area.position.x, area.end.y)]:
+				var point := to_world * Vector3(corner.x, 0.0, corner.y)
+				if first:
+					result = Rect2(point.x, point.z, 0.0, 0.0)
+					first = false
+				result = result.expand(Vector2(point.x, point.z))
 	return result
 
 
-## A free spot towards the back of the biggest room, so the first look takes in the shop.
-func _start_position() -> Vector3:
+## Stands the player in front of the shop's first shelf, facing it, as far back as there is room.
+func _place_player() -> void:
 	var grid := world.grids[0]
-	var seen: Dictionary[Vector2i, bool] = {}
-	var best: Array[Vector2i] = []
-	for y: int in grid.size.y:
-		for x: int in grid.size.x:
+	var to_world := grid.get_transform()
+	for object: PlacedObject in grid.get_objects_in(0, Rect2i(Vector2i.ZERO, grid.size)):
+		if world.defs[object.def_id].category != &"display":
+			continue
+		var shelf := BuildGrid.rect_of(object.footprint()).get_center()
+		var front := Vector2(0.0, 1.0).rotated(object.rotation * PI * 0.5)
+		# The front first, then the other sides.
+		for turn: int in [0, 1, 3, 2]:
+			var way := front.rotated(turn * PI * 0.5)
+			for distance: float in [2.5, 2.0, 1.5, 1.0]:
+				var spot := shelf + way * distance
+				if _is_free(grid, spot) and _no_wall_between(grid, spot, shelf):
+					var from := to_world * Vector3(spot.x, 0.02, spot.y)
+					var ahead := to_world * Vector3(shelf.x, 0.02, shelf.y) - from
+					player.teleport(from, atan2(-ahead.x, -ahead.z))
+					return
+	player.teleport(lot_center(), START_FACING)
+
+
+## Floor to stand on, with no furniture or wall in the way of the body.
+func _is_free(grid: BuildGrid, spot: Vector2) -> bool:
+	var reach := Vector2.ONE * (player.radius + 0.05)
+	var low := BuildGrid.cell_at(spot - reach)
+	var high := BuildGrid.cell_at(spot + reach)
+	for y: int in range(low.y, high.y + 1):
+		for x: int in range(low.x, high.x + 1):
 			var cell := Vector2i(x, y)
-			if seen.has(cell) or grid.get_floor(0, cell) == BuildGrid.FloorKind.NONE:
-				continue
-			var room := _room_from(grid, cell, seen)
-			if room.size() > best.size():
-				best = room
-	if best.is_empty():
-		return lot_center()
-	var bounds := Rect2(best[0], Vector2.ONE)
-	for cell: Vector2i in best:
-		bounds = bounds.merge(Rect2(cell, Vector2.ONE))
-	var wanted := Vector2(bounds.get_center().x, bounds.position.y + bounds.size.y * 0.35)
-	var spot := best[0]
-	var spot_distance := INF
-	for cell: Vector2i in best:
-		var distance := (Vector2(cell) + Vector2(0.5, 0.5)).distance_to(wanted)
-		if grid.get_object_at(0, cell) == -1 and distance < spot_distance:
-			spot = cell
-			spot_distance = distance
-	return grid.get_transform() * Vector3(spot.x + 0.5, 0.02, spot.y + 0.5)
+			if grid.get_floor(0, cell) == BuildGrid.FloorKind.NONE or grid.get_object_at(0, cell) != -1:
+				return false
+			if (x > low.x and grid.get_edge(0, Edges.west(cell)) != BuildGrid.EdgeKind.NONE) \
+					or (y > low.y and grid.get_edge(0, Edges.north(cell)) != BuildGrid.EdgeKind.NONE):
+				return false
+	return true
 
 
-## Floored cells reachable from `start` without crossing a wall, door or window.
-static func _room_from(grid: BuildGrid, start: Vector2i, seen: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
-	var room: Array[Vector2i] = [start]
-	seen[start] = true
-	var next := 0
-	while next < room.size():
-		var cell := room[next]
-		next += 1
-		var steps: Array[Array] = [
-			[Vector2i.UP, Vector3i(cell.x, cell.y, 0)], [Vector2i.DOWN, Vector3i(cell.x, cell.y + 1, 0)],
-			[Vector2i.LEFT, Vector3i(cell.x, cell.y, 1)], [Vector2i.RIGHT, Vector3i(cell.x + 1, cell.y, 1)],
-		]
-		for step: Array in steps:
-			var to: Vector2i = cell + step[0]
-			if seen.has(to) or grid.get_edge(0, step[1]) != BuildGrid.EdgeKind.NONE \
-					or grid.get_floor(0, to) == BuildGrid.FloorKind.NONE:
-				continue
-			seen[to] = true
-			room.append(to)
-	return room
+static func _no_wall_between(grid: BuildGrid, from: Vector2, to: Vector2) -> bool:
+	var steps := ceili(from.distance_to(to) / (BuildGrid.CELL * 0.25))
+	var last := BuildGrid.cell_at(from)
+	for i: int in range(1, steps + 1):
+		var cell := BuildGrid.cell_at(from.lerp(to, float(i) / steps))
+		if cell != last and (cell.x == last.x or cell.y == last.y) \
+				and grid.get_edge(0, Edges.between(last, cell)) != BuildGrid.EdgeKind.NONE:
+			return false
+		last = cell
+	return true
 
 
 static func _load_defs() -> Array[ObjectDef]:

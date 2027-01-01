@@ -2,6 +2,11 @@ extends "res://tests/sim_case.gd"
 ## Building across the borders of the 16-cell storage chunks.
 
 
+func _init() -> void:
+	# The cells these tests are written around.
+	lot = Rect2i(18, 18, 12, 12)
+
+
 func test_building_across_chunk_borders() -> void:
 	for border: int in [0, 16, 32]:
 		var world: World = empty_world()

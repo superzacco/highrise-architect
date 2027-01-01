@@ -9,4 +9,4 @@ display_name = "Double Door"
 kind = 2
 price = 11000
 color = Color(0.5, 0.3, 0.17, 1)
-width = 2
+width = 4

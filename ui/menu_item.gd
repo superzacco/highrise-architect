@@ -26,15 +26,17 @@ static func make(item_id: StringName, item_title: String, item_price: int, item_
 
 
 static func from_object(def: ObjectDef) -> MenuItem:
-	return make(def.id, def.display_name, def.price, def.size, "%d x %d" % [def.size.x, def.size.y], def.color)
+	return make(def.id, def.display_name, def.price, def.size, BuildPlan.area_text(def.size), def.color)
 
 
 static func from_structure(def: StructureDef) -> MenuItem:
 	var opening := def.kind == StructureDef.Kind.DOOR or def.kind == StructureDef.Kind.WINDOW
-	var size_text := "%d m wide" % def.width
+	var size_text := "%s m wide" % BuildPlan.meters(def.width)
 	if def.kind == StructureDef.Kind.WALL:
 		size_text = "per m"
 	elif def.kind == StructureDef.Kind.FLOOR:
-		size_text = "per cell"
-	return make(def.id, def.display_name, def.price, Vector2i(def.width if opening else 1, 1),
+		size_text = "per m²"
+	# Walls and floors are sold by the meter.
+	var across := def.width if opening else roundi(1.0 / BuildGrid.CELL)
+	return make(def.id, def.display_name, def.price, Vector2i(across, 1),
 			size_text, def.color)

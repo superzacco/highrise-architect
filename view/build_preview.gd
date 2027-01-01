@@ -10,6 +10,8 @@ const NEUTRAL := Color(0.85, 0.88, 0.95, 0.4)
 ## Walls shown as about to be removed.
 var marked_edges: Array[Vector3i] = []
 
+## Edges waiting to be drawn: positions along a line, by [side, line, base, height, thickness, color].
+var _edges: Dictionary[Array, Array] = {}
 var _objects: ObjectMeshes
 var _defs: Dictionary[StringName, ObjectDef]
 var _material: StandardMaterial3D
@@ -41,6 +43,7 @@ func begin() -> void:
 	_transforms.clear()
 	_colors.clear()
 	marked_edges.clear()
+	_edges.clear()
 	_ghost_count = 0
 
 
@@ -54,16 +57,44 @@ func add_tinted_box(center: Vector3, size: Vector3, color: Color) -> void:
 
 
 func add_edge(edge: Vector3i, base: float, height: float, color: Color) -> void:
-	var size := Vector3(1.0, height, 0.18) if edge.z == 0 else Vector3(0.18, height, 1.0)
-	var center := GridView.edge_transform(edge, base).origin + Vector3(0.0, height * 0.5, 0.0)
-	add_tinted_box(center, size, color)
+	_queue_edge(edge, base, height, 0.18, color)
 
 
 ## A red sleeve over a wall that is about to go.
 func add_removed_edge(edge: Vector3i, base: float, height: float) -> void:
 	marked_edges.append(edge)
-	var size := Vector3(1.04, height, 0.2) if edge.z == 0 else Vector3(0.2, height, 1.04)
-	add_tinted_box(GridView.edge_transform(edge, base).origin + Vector3(0.0, height * 0.5, 0.0), size, REFUSED)
+	_queue_edge(edge, base, height, 0.2, REFUSED)
+
+
+func _queue_edge(edge: Vector3i, base: float, height: float, thickness: float, color: Color) -> void:
+	var line := edge.y if edge.z == Edges.NORTH else edge.x
+	var key: Array = [edge.z, line, base, height, thickness, color]
+	if not _edges.has(key):
+		_edges[key] = []
+	_edges[key].append(edge.x if edge.z == Edges.NORTH else edge.y)
+
+
+## One box for each unbroken run: see-through boxes end to end would show a stripe at every joint.
+func _draw_edges() -> void:
+	for key: Array in _edges:
+		var along: Array = _edges[key]
+		along.sort()
+		var first: int = along[0]
+		var last := first
+		for i: int in range(1, along.size() + 1):
+			if i < along.size() and along[i] <= last + 1:
+				last = along[i]
+				continue
+			var north: bool = key[0] == Edges.NORTH
+			var length := (last - first + 1) * BuildGrid.CELL
+			var middle := (first + last + 1) * 0.5 * BuildGrid.CELL
+			var across: float = key[1] * BuildGrid.CELL
+			var y: float = key[2] + key[3] * 0.5
+			add_tinted_box(Vector3(middle, y, across) if north else Vector3(across, y, middle),
+					Vector3(length, key[3], key[4]) if north else Vector3(key[4], key[3], length), key[5])
+			if i < along.size():
+				first = along[i]
+				last = first
 
 
 ## A see-through copy of a piece of furniture, with its footprint and a marker on its front.
@@ -79,11 +110,11 @@ func add_object(def_id: StringName, footprint: Rect2i, turns: int, base: float, 
 	mesh_instance.transform = GridView.object_transform(footprint, turns, base)
 	mesh_instance.material_override = _tinted(OK if ok else REFUSED)
 
-	var center := Vector2(footprint.position) + Vector2(footprint.size) * 0.5
-	add_box(Vector3(center.x, base + 0.04, center.y),
-			Vector3(footprint.size.x - 0.04, 0.03, footprint.size.y - 0.04), ok)
+	var rect := BuildGrid.rect_of(footprint)
+	var center := rect.get_center()
+	add_box(Vector3(center.x, base + 0.04, center.y), Vector3(rect.size.x - 0.04, 0.03, rect.size.y - 0.04), ok)
 	var front := Basis(Vector3.UP, -turns * PI * 0.5)
-	var depth := float(_defs[def_id].size.y)
+	var depth := _defs[def_id].size.y * BuildGrid.CELL
 	for i: int in 3:
 		var width := 0.5 - i * 0.18
 		var at := front * Vector3(0.0, 0.0, depth * 0.5 + 0.1 + i * 0.1)
@@ -92,6 +123,7 @@ func add_object(def_id: StringName, footprint: Rect2i, turns: int, base: float, 
 
 
 func finish() -> void:
+	_draw_edges()
 	var multimesh := _boxes.multimesh
 	multimesh.instance_count = _transforms.size()
 	for i: int in _transforms.size():

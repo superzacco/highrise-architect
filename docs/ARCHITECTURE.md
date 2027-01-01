@@ -38,6 +38,8 @@ the action is valid (for example `can_place_wall()` and `place_wall()`).
 
 ## Grids
 
+- Cells are half a meter (`BuildGrid.CELL`) and levels 2.75 m high. People are 1 m wide when paths are
+  planned, and paths run over cell corners.
 - A `BuildGrid` has an id, an origin, a rotation around the vertical axis, a floor height, and
   floors of cells. A plot or building can hold many. Code that assumes a single global grid is a bug.
 - A location is always **grid id + floor + cell**. Convert to world space only in the view, the
@@ -70,25 +72,41 @@ path search over every cell in the tower is not acceptable.
 - Keep a headless benchmark for the sim. Record its results in this file with the date and the
   scenario, and compare after any change to people or pathfinding.
 
-**Pathfinding, 2026-12-30** (`tests/bench_paths.gd`, 48 x 48 floor, 48 rooms and shelf rows, 60
-destinations, 5,000 people, 200 new paths per tick, on the user's laptop):
+**Pathfinding, 2026-12-30** (`tests/bench_paths.gd`, a 48 x 48 m floor of half-meter cells, 48 rooms and
+shelf rows, 60 destinations, 5,000 people, 200 new paths per tick, on the user's laptop; the old
+1 m cells for comparison, run back to back):
 
-| Case | Time |
-|---|---|
-| Steady use | 1.7 to 2.2 ms per tick; the same code varies that much between runs on this laptop |
-| `can_reach` | 2.6 to 4 us each |
-| First tick after placing one crate | 10 to 14 ms |
-| First tick after a wall across the whole floor | 83 to 115 ms, once |
-| Steady use with a staff door on the floor, half the requests from staff | 1.9 ms per tick |
-| First tick after placing one crate, with a staff door | 19 ms |
+| Per tick | 1 m cells | 0.5 m cells |
+|---|---|---|
+| Steady use | 1.5 ms | 2.1 ms, 2.7 with a staff door on the floor |
+| First tick after placing one crate | 10 ms | 41 ms, 136 with a staff door |
+| First tick after a wall across the whole floor | 74 ms | 301 ms |
+
+Timings on this laptop swing by up to 1.5x. Steady use is fine. The ticks after an edit are too slow
+for a big, busy floor, because every cached field is repaired at once. First remedy: spread the
+asking, as below. If that isn't enough, a native search, which needs the user's approval.
 
 A level with a staff door is kept twice, for staff and for everyone else, which doubles its cached
-fields (limit 256 over all levels). Look at this again when there are several floors.
+fields (limit 256 over all levels).
 
 Each set of goals has one cached distance field that everyone going there shares, so keep the number
 of different goal arrays small. When
 `version` changes, let only a fixed number of people ask again per tick, in id order: that spreads
 the hitch after an edit, and a count (not a time limit) keeps the same seed repeatable.
+
+**Customers, 2026-12-31** (`tests/bench_people.gd`, 5,000 people, 60 displays, 24 tills, the same laptop;
+the whole world tick, path repair left out). Steady ticks average 5.2 ms.
+
+| Worst tick after | Time | Goal 40 ms |
+|---|---|---|
+| nothing, steady | 10 ms | met |
+| one crate | 29 ms | met |
+| a wall across the whole floor | 49 ms | missed, 1 tick of 150 |
+| furniture on a shopper | 39 ms | met |
+| 200 trapped people stepping out | 6 ms | met |
+
+Path repair adds up to 17 ms to a tick. Repeat runs moved the worst ticks by up to 15 ms. The remedy for
+the wall is to spread the walkers' check of their routes over several ticks.
 
 ## Saving
 

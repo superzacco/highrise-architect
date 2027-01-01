@@ -1,5 +1,10 @@
 extends "res://tests/sim_case.gd"
 
+
+func _init() -> void:
+	# The cells these tests are written around.
+	lot = Rect2i(18, 18, 12, 12)
+
 const WALL := BuildGrid.EdgeKind.WALL
 const DOOR := BuildGrid.EdgeKind.DOOR
 const WINDOW := BuildGrid.EdgeKind.WINDOW
@@ -81,16 +86,16 @@ func test_refund_full_for_a_day_then_half() -> void:
 	for late: bool in [false, true]:
 		var world: World = empty_world()
 		var crate: int = world.build.place_object(0, 0, &"crate", Vector2i(20, 20), 0).object_id
-		world.build.place_room(0, 0, Rect2i(22, 22, 1, 1))
+		world.build.place_room(0, 0, Rect2i(22, 22, 2, 1))
 		world.build.place_opening(0, 0, Edges.north(Vector2i(22, 22)), DOOR)
 		pass_ticks(world, day_ticks + (1 if late else -1))
 		world.build.move_object(0, crate, 0, Vector2i(21, 20), 0)
 		var expected_crate: int = 166 if late else 333
-		var expected_structure: int = floor_price + 4 * wall_price + door_price
+		var expected_structure: int = 2 * floor_price + 6 * wall_price + door_price
 		if late:
-			expected_structure = late_refund(floor_price) + 4 * late_refund(wall_price) + late_refund(door_price)
+			expected_structure = late_refund(2 * floor_price + 6 * wall_price + door_price)
 		eq(world.build.remove_object(0, crate).cost, -expected_crate, "crate, late=%s" % late)
-		eq(world.build.bulldoze(0, 0, Rect2i(22, 22, 1, 1)).cost, -expected_structure, "room, late=%s" % late)
+		eq(world.build.bulldoze(0, 0, Rect2i(22, 22, 2, 1)).cost, -expected_structure, "room, late=%s" % late)
 
 
 func test_bulldozing_an_old_object_refunds_half() -> void:
@@ -104,7 +109,7 @@ func test_bulldozing_an_old_object_refunds_half() -> void:
 func test_starting_things_count_as_old() -> void:
 	var world: World = shop_world()
 	eq(world.money.balance, 200000, "placing the start costs nothing")
-	var shelf: int = world.get_grid(0).get_object_at(0, Vector2i(24, 19))
+	var shelf: int = world.get_grid(0).get_object_at(0, Vector2i(44, 38))
 	eq(world.build.remove_object(0, shelf).cost, -7500, "half price")
 	eq(world.money.balance, 207500, "refunded")
 
@@ -112,11 +117,11 @@ func test_starting_things_count_as_old() -> void:
 func test_swapping_openings_never_creates_money() -> void:
 	var world: World = empty_world()
 	var edge: Vector3i = Edges.north(Vector2i(20, 20))
-	world.build.place_walls(0, 0, [edge])
+	world.build.place_walls(0, 0, Builder.opening_edges(edge, 2))
 	eq(world.build.place_opening(0, 0, edge, DOOR).cost, door_price, "door")
 	eq(world.build.place_opening(0, 0, edge, DOOR).cost, 0, "same again")
 	eq(world.build.place_opening(0, 0, edge, WINDOW).cost, window_price - door_price, "door to window")
-	eq(world.build.remove_edges(0, 0, [edge, edge]).cost, -(wall_price + window_price), "listed twice, refunded once")
+	eq(world.build.remove_edges(0, 0, [edge, edge]).cost, -(2 * wall_price + window_price), "listed twice, refunded once")
 	eq(world.money.balance, SimTuning.START_MONEY, "back to the start")
 
 
@@ -150,7 +155,7 @@ func test_levels_are_separate() -> void:
 	var world: World = empty_world()
 	world.build.place_object(0, 0, &"crate", Vector2i(20, 20), 0)
 	eq(world.build.place_object(0, 1, &"crate", Vector2i(20, 20), 0).ok, true, "same cell, other level")
-	eq(world.get_grid(0).get_objects_in(1, World.START_LOT).size(), 1, "one per level")
+	eq(world.get_grid(0).get_objects_in(1, lot).size(), 1, "one per level")
 
 
 func test_grid_transform_uses_origin_and_yaw() -> void:
@@ -174,3 +179,28 @@ func test_refund_is_still_full_at_exactly_24_hours() -> void:
 		eq(world.build.remove_object(0, crate).cost, -333 if extra == 0 else -166, "object, +%d ticks" % extra)
 		eq(world.build.bulldoze(0, 0, Rect2i(22, 22, 1, 1)).cost,
 				-floor_price if extra == 0 else -late_refund(floor_price), "floor, +%d ticks" % extra)
+
+
+func test_late_refunds_round_once_per_action() -> void:
+	var world: World = empty_world()
+	var tile: int = world.structures[&"tile_floor"].price
+	var wood: int = world.structures[&"wood_floor"].price
+	# Two square meters, so that one piece costs an odd number of cents.
+	world.build.place_floor(0, 0, Rect2i(20, 20, 2, 2))
+	world.build.place_floor(0, 0, Rect2i(24, 20, 2, 2))
+	eq(floor_price % 2, 1, "a tile is an odd number of cents")
+	pass_ticks(world, 7000)
+	var swap: int = 4 * price_of(&"wood_floor") - tile / 2
+	eq(world.build.check_place_floor(0, 0, Rect2i(20, 20, 2, 2), &"wood_floor").cost, swap, "check of a swap")
+	eq(world.build.place_floor(0, 0, Rect2i(20, 20, 2, 2), &"wood_floor").cost, swap, "a whole square meter swapped")
+	# In parts it never brings more than at once, and loses under a cent each time.
+	var parts: int = 0
+	for area: Rect2i in [Rect2i(24, 20, 1, 1), Rect2i(25, 20, 1, 1), Rect2i(24, 21, 2, 1)]:
+		var check: int = world.build.check_bulldoze(0, 0, area).cost
+		var cost: int = world.build.bulldoze(0, 0, area).cost
+		eq(check, cost, "check agrees %s" % area)
+		parts -= cost
+	eq(parts, tile / 2 - 1, "cell, cell, then half a square meter")
+	world.build.place_floor(0, 0, Rect2i(24, 20, 2, 2))
+	pass_ticks(world, 7000)
+	eq(world.build.bulldoze(0, 0, Rect2i(24, 20, 2, 2)).cost, -tile / 2, "a whole square meter at once")

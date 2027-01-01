@@ -5,17 +5,18 @@ var failures := PackedStringArray()
 var checks: int = 0
 ## The owned lot that layout() and snapshot() look at.
 var lot: Rect2i = World.START_LOT
-## Prices of the default types, from data/ so that tuning them breaks nothing.
+## Unit prices of the default types, from data/ so that tuning them breaks nothing.
 var floor_price: int = price_of(StructureDef.DEFAULT_FLOOR)
 var wall_price: int = price_of(StructureDef.DEFAULT_WALL)
 var door_price: int = price_of(&"door")
 var window_price: int = price_of(&"window")
 
 
+## What one edge, cell or opening of this type costs.
 func price_of(id: StringName) -> int:
 	for def: StructureDef in StructureDef.load_all():
 		if def.id == id:
-			return def.price
+			return def.unit_price()
 	return 0
 
 
@@ -52,17 +53,26 @@ func make_defs() -> Array[ObjectDef]:
 	]
 
 
+## The furniture as the game has it, from data/.
+func real_defs() -> Array[ObjectDef]:
+	var result: Array[ObjectDef] = []
+	for file: String in ResourceLoader.list_directory("res://data/objects/"):
+		if file.ends_with(".tres"):
+			result.append(load("res://data/objects/" + file) as ObjectDef)
+	return result
+
+
 func shop_world() -> World:
 	var world := World.new(make_defs(), 1)
 	world.start_shop()
 	return world
 
 
-## One owned but bare 12 x 12 lot.
+## One owned but bare lot: `lot`, the starting one unless a test file picks another.
 func empty_world(cash: int = SimTuning.START_MONEY, seed_value: int = 1) -> World:
 	var world := World.new(make_defs(), seed_value)
 	var grid := BuildGrid.new(0, World.GRID_SIZE)
-	grid.owned.append(World.START_LOT)
+	grid.owned.append(lot)
 	world.grids.append(grid)
 	world.money.earn(cash, &"test")
 	return world

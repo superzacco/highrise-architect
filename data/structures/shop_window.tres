@@ -9,4 +9,4 @@ display_name = "Shop Window"
 kind = 3
 price = 9000
 color = Color(0.93, 0.93, 0.9, 1)
-width = 2
+width = 4

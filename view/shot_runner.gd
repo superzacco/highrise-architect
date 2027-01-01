@@ -17,12 +17,13 @@ func _run() -> void:
 	# The real cursor, wherever it is, must not open or close menus.
 	game._hud.bar.mouse_override = Vector2(-100, -100)
 	await _shot("1_first_person")
+	await _shop_shots()
 	game.set_overhead(true)
 	await _shot("2_overhead_cutaway", 0.6)
 	await _menu_shots()
 	# A room dragged off the edge of the lot.
 	game.tool.select_tool(BuildTool.Tool.ROOM)
-	_point_at(Vector2(25.5, 26.5))
+	_point_at(Vector2(28.0, 27.0))
 	await _wait(0.1)
 	Input.action_press(&"primary")
 	game.tool.press()
@@ -34,6 +35,61 @@ func _run() -> void:
 	game._open_menu()
 	await _shot("8_pause_menu")
 	get_tree().quit()
+
+
+## The starting shop from above, and a drag with its size shown.
+func _shop_shots() -> void:
+	game.set_overhead(true)
+	var middle := _world_point(24.0, 23.5, 0.0)
+	game.overhead.frame_on(middle, 16.0, 0.0, 90.0)
+	await _shot("1b_shop_straight_down", 0.6)
+	game.overhead.frame_on(middle, 15.0, deg_to_rad(30.0), 50.0)
+	await _shot("1c_shop_angle", 0.6)
+	game.tool.set_build_mode(true)
+	game.overhead.frame_on(middle, 17.0)
+	await _wait(0.5)
+	await _shot("1d_land_near", 0.2)
+	game.overhead.frame_on(middle, 45.0)
+	await _shot("1e_land_far", 0.6)
+	game.overhead.frame_on(middle, 17.0)
+	game.tool.select_tool(BuildTool.Tool.ROOM)
+	await _wait(0.5)
+	_point_at(Vector2(19.0, 26.5))
+	await _wait(0.1)
+	Input.action_press(&"primary")
+	game.tool.press()
+	_point_at(Vector2(21.9, 29.9))
+	await _shot("1f_room_drag", 0.3)
+	game.tool.cancel()
+	Input.action_release(&"primary")
+	game.tool.select_furniture(&"dry_shelf")
+	_point_at(Vector2(20.0, 27.0))
+	await _wait(0.1)
+	Input.action_press(&"primary")
+	game.tool.press()
+	_point_at(Vector2(26.0, 27.0))
+	await _shot("1g_shelf_row", 0.3)
+	game.tool.cancel()
+	Input.action_release(&"primary")
+	_shelf_backs()
+	game.tool.set_build_mode(false)
+	game.aim_override = null
+	game.overhead.frame_on(_world_point(20.5, 27.5, 0.0), 7.0, deg_to_rad(20.0), 50.0)
+	await _shot("1h_shelves_close", 0.6)
+	game.world.build.bulldoze(0, 0, _cells(19, 26.5, 8, 2.5))
+	game.set_overhead(false)
+	await _wait(0.4)
+
+
+## Every half meter deep piece, two of them back to back.
+func _shelf_backs() -> void:
+	game.world.money.earn(1000000, &"shots")
+	var ids: Array[StringName] = [&"dry_shelf", &"toy_shelf", &"shoe_wall", &"tool_wall", &"storage_rack",
+			&"magazine_stand"]
+	for i: int in ids.size():
+		var at := _corner(Vector2(19.0 + (i % 3) * 2.5, 27.0 + (i / 3) * 1.0))
+		game.world.build.place_object(0, 0, ids[i], at, 0)
+	game.world.build.place_object(0, 0, &"dry_shelf", _corner(Vector2(19.0, 26.5)), 2)
 
 
 func _menu_shots() -> void:
@@ -48,7 +104,7 @@ func _menu_shots() -> void:
 	bar.press_tab(BuildBar.Tab.DISPLAYS, true)
 	await _shot("3d_menu_displays", 0.2)
 	var displays := bar.menu(BuildBar.Tab.DISPLAYS)
-	displays.filter.size = Vector2i(2, 1)
+	displays.filter.size = Vector2i(4, 1)
 	displays.filter.affordable = true
 	displays.sort_button(ListFilter.Sort.NAME).pressed.emit()
 	await _shot("3e_menu_filtered", 0.2)
@@ -60,31 +116,31 @@ func _menu_shots() -> void:
 	bar.close_menu()
 
 
-## One room with every wall, floor, door and window.
+## One room with every wall, floor, door and window. Places are in meters.
 func _showroom_shots() -> void:
 	var world := game.world
 	var build := world.build
 	game.player.teleport(_world_point(16.0, 16.0, 0.0), 0.0)
 	await _wait(0.1)
 	world.money.earn(10000000, &"shots")
-	build.bulldoze(0, 0, Rect2i(18, 18, 12, 12))
+	build.bulldoze(0, 0, _cells(18, 18, 12, 12))
 	var floors: Array[StringName] = [&"tile_floor", &"wood_floor", &"carpet_floor", &"concrete_floor", &"checker_floor"]
 	for i: int in floors.size():
-		build.place_floor(0, 0, Rect2i(19 + i * 2, 19, 2, 8), floors[i])
+		build.place_floor(0, 0, _cells(19 + i * 2, 19, 2, 8), floors[i])
 	var walls: Array[StringName] = [&"plaster_wall", &"brick_wall", &"wood_wall", &"metal_wall", &"glass_wall"]
 	for i: int in walls.size():
-		_walls(Vector2i(19 + i * 2, 19), Vector2i(21 + i * 2, 19), walls[i])
-	_walls(Vector2i(19, 19), Vector2i(19, 23), &"brick_wall")
-	_walls(Vector2i(19, 23), Vector2i(19, 27), &"wood_wall")
-	_walls(Vector2i(29, 19), Vector2i(29, 23), &"metal_wall")
-	_walls(Vector2i(29, 23), Vector2i(29, 27), &"glass_wall")
-	_walls(Vector2i(19, 27), Vector2i(29, 27), &"plaster_wall")
-	_walls(Vector2i(20, 23), Vector2i(24, 23), &"half_wall")
-	_walls(Vector2i(26, 21), Vector2i(26, 25), &"glass_wall")
-	_openings([[19, 27, 0, &"door"], [20, 27, 0, &"double_door"], [22, 27, 0, &"sliding_door"],
-			[24, 27, 0, &"staff_door"], [25, 27, 0, &"window"], [26, 27, 0, &"shop_window"],
-			[21, 19, 0, &"window"], [22, 19, 0, &"shop_window"], [27, 19, 0, &"sliding_door"],
-			[19, 21, 1, &"staff_door"], [19, 24, 1, &"double_door"], [29, 20, 1, &"door"],
+		_walls(Vector2(19 + i * 2, 19), Vector2(21 + i * 2, 19), walls[i])
+	_walls(Vector2(19, 19), Vector2(19, 23), &"brick_wall")
+	_walls(Vector2(19, 23), Vector2(19, 27), &"wood_wall")
+	_walls(Vector2(29, 19), Vector2(29, 23), &"metal_wall")
+	_walls(Vector2(29, 23), Vector2(29, 27), &"glass_wall")
+	_walls(Vector2(19, 27), Vector2(29, 27), &"plaster_wall")
+	_walls(Vector2(20, 23), Vector2(24, 23), &"half_wall")
+	_walls(Vector2(26, 21), Vector2(26, 25), &"glass_wall")
+	_openings([[19, 27, 0, &"door"], [20, 27, 0, &"double_door"], [22.5, 27, 0, &"sliding_door"],
+			[24.5, 27, 0, &"staff_door"], [25.5, 27, 0, &"window"], [26.5, 27, 0, &"shop_window"],
+			[20.5, 19, 0, &"window"], [23, 19, 0, &"shop_window"], [27, 19, 0, &"sliding_door"],
+			[19, 20.5, 1, &"staff_door"], [19, 24, 1, &"double_door"], [29, 20, 1, &"door"],
 			[26, 22, 1, &"sliding_door"]])
 
 	game.tool.set_build_mode(false)
@@ -141,13 +197,23 @@ func _showroom_shots() -> void:
 	await _wait(0.5)
 
 
-func _walls(from: Vector2i, to: Vector2i, id: StringName) -> void:
-	game.world.build.place_walls(0, 0, Builder.line_edges(from, to), id)
+static func _cells(x: float, y: float, width: float, depth: float) -> Rect2i:
+	return Rect2i(_corner(Vector2(x, y)), _corner(Vector2(width, depth)))
 
 
+static func _corner(meters: Vector2) -> Vector2i:
+	return Vector2i((meters / BuildGrid.CELL).round())
+
+
+func _walls(from: Vector2, to: Vector2, id: StringName) -> void:
+	game.world.build.place_walls(0, 0, Builder.line_edges(_corner(from), _corner(to)), id)
+
+
+## Each entry is where the opening starts in meters, its side and its type.
 func _openings(list: Array) -> void:
 	for entry: Array in list:
-		var check := game.world.build.place_opening_type(0, 0, Vector3i(entry[0], entry[1], entry[2]), entry[3])
+		var at := _corner(Vector2(entry[0], entry[1]))
+		var check := game.world.build.place_opening_type(0, 0, Vector3i(at.x, at.y, entry[2]), entry[3])
 		if not check.ok:
 			print("shot opening %s refused: %s" % [entry, check.reason])
 
@@ -161,7 +227,7 @@ func _world_point(x: float, y: float, height: float) -> Vector3:
 	return game.target.grid().get_transform() * Vector3(x, height, y)
 
 
-## Stands the player on a spot, in grid cells, looking at a point (x, height, y).
+## Stands the player on a spot, in grid meters, looking at a point (x, height, y).
 func _look(from: Vector2, at: Vector3) -> void:
 	var player := game.player
 	var spot := _world_point(from.x, from.y, 0.02)
@@ -174,9 +240,9 @@ func _look(from: Vector2, at: Vector3) -> void:
 	player.look(Vector2(0.0, -pitch / per_count))
 
 
-## Aims the build tool at a floor position given in grid cells.
-func _point_at(cell: Vector2) -> void:
-	var world_point := _world_point(cell.x, cell.y, game.target.base())
+## Aims the build tool at a floor position given in grid meters.
+func _point_at(meters: Vector2) -> void:
+	var world_point := _world_point(meters.x, meters.y, game.target.base())
 	game.aim_override = game.overhead.camera.unproject_position(world_point)
 
 

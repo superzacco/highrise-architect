@@ -30,6 +30,18 @@ static func money_text(cents: int) -> String:
 	return ("-" if cents < 0 else "") + out
 
 
+## A length of so many cells, in meters: "3" or "4.5".
+static func meters(cells: int) -> String:
+	var value := cells * BuildGrid.CELL
+	if is_equal_approx(value, roundf(value)):
+		return str(roundi(value))
+	return String.num(value, 2)
+
+
+static func area_text(size: Vector2i) -> String:
+	return "%s x %s m" % [meters(size.x), meters(size.y)]
+
+
 static func price_text(cost: int) -> String:
 	if cost > 0:
 		return money_text(cost)
@@ -69,7 +81,7 @@ static func room(t: ActiveGrid, area: Rect2i, preview: BuildPreview, wall_height
 	var build := t.world.build
 	plan._single(t, build.check_place_room(t.grid_id, t.level, area, wall.id, floor_def.id),
 			build.place_room.bind(t.grid_id, t.level, area, wall.id, floor_def.id),
-			"Room %d x %d" % [area.size.x, area.size.y],
+			"Room " + area_text(area.size),
 			"Already built" if _floored(t, area) and _walled(t, Edges.border(area)) else "")
 	_preview_floor(t, area, preview, plan.tint())
 	var height := _shown_height(wall, wall_height)
@@ -83,7 +95,7 @@ static func floor_area(t: ActiveGrid, area: Rect2i, preview: BuildPreview, def: 
 	var build := t.world.build
 	plan._single(t, build.check_place_floor(t.grid_id, t.level, area, def.id),
 			build.place_floor.bind(t.grid_id, t.level, area, def.id),
-			"%s %d x %d" % [def.display_name, area.size.x, area.size.y],
+			"%s %s" % [def.display_name, area_text(area.size)],
 			"Already " + def.display_name if _floored(t, area, def.id) else "")
 	_preview_floor(t, area, preview, plan.tint())
 	return plan
@@ -108,7 +120,7 @@ static func walls(t: ActiveGrid, edges: Array[Vector3i], preview: BuildPreview, 
 		unchanged = "Already " + def.display_name if kept.is_empty() else Builder.NO_OPENINGS_HERE
 	plan._single(t, build.check_place_walls(t.grid_id, t.level, edges, def.id),
 			build.place_walls.bind(t.grid_id, t.level, edges, def.id),
-			"%s, %d m" % [def.display_name, edges.size()], unchanged)
+			"%s, %s m" % [def.display_name, meters(edges.size())], unchanged)
 	for edge: Vector3i in edges:
 		preview.add_edge(edge, t.base(), _shown_height(def, height),
 				BuildPreview.NEUTRAL if kept.has(edge) else plan.tint())
@@ -210,7 +222,7 @@ static func bulldoze(t: ActiveGrid, area: Rect2i, preview: BuildPreview) -> Buil
 	var plan := BuildPlan.new()
 	var build := t.world.build
 	plan._single(t, build.check_bulldoze(t.grid_id, t.level, area),
-			build.bulldoze.bind(t.grid_id, t.level, area), "Bulldoze %d x %d" % [area.size.x, area.size.y])
+			build.bulldoze.bind(t.grid_id, t.level, area), "Bulldoze " + area_text(area.size))
 	_preview_floor(t, area, preview, plan.tint())
 	for object: PlacedObject in t.grid().get_objects_in(t.level, area):
 		preview.add_object(object.def_id, object.footprint(), object.rotation, t.base(), plan.ok)
@@ -241,7 +253,7 @@ static func _shown_height(wall: StructureDef, full: float) -> float:
 
 ## The corner cell that centers a piece of furniture on the aimed point.
 static func cell_for(def: ObjectDef, point: Vector2, turns: int) -> Vector2i:
-	return Vector2i((point - Vector2(rotated_size(def, turns)) * 0.5).round())
+	return Vector2i((point / BuildGrid.CELL - Vector2(rotated_size(def, turns)) * 0.5).round())
 
 
 static func rotated_size(def: ObjectDef, turns: int) -> Vector2i:
@@ -270,6 +282,7 @@ static func _walled(t: ActiveGrid, edges: Array[Vector3i]) -> bool:
 
 
 static func _preview_floor(t: ActiveGrid, area: Rect2i, preview: BuildPreview, tint: Color) -> void:
-	var center := Vector2(area.position) + Vector2(area.size) * 0.5
+	var rect := BuildGrid.rect_of(area)
+	var center := rect.get_center()
 	preview.add_tinted_box(Vector3(center.x, t.base() + 0.06, center.y),
-			Vector3(area.size.x - 0.06, 0.05, area.size.y - 0.06), tint)
+			Vector3(rect.size.x - 0.06, 0.05, rect.size.y - 0.06), tint)

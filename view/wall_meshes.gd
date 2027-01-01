@@ -1,20 +1,20 @@
 class_name WallMeshes
 extends RefCounted
-## Shared meshes for every wall, floor, door and window type, made on first use. A segment runs along
-## X between two posts, so corners close without overlapping faces. A wide door or window is one
-## mesh, centered on its whole run, so nothing stands in the middle of it.
+## What every wall, door and window looks like, written into the caller's MeshKit, and the floor
+## materials. The kit is in grid space, so patterns run on from one half meter to the next.
 
-const HEIGHT := 3.0
+const HEIGHT := BuildGrid.LEVEL_HEIGHT
 const LOW := 0.3
 const THICK := SimTuning.WALL_THICKNESS
-const SPAN := 1.0 - THICK
 const DOOR_HEIGHT := 2.2
 const SILL := 0.9
-const HEAD := 2.3
+const HEAD := 2.2
 const SHOP_SILL := 0.4
-const SHOP_HEAD := 2.6
+const SHOP_HEAD := 2.45
 ## Doors and windows that open by themselves. Looks only.
 const SLIDING: StringName = &"sliding_door"
+## Meters of floor that one texture covers.
+const FLOOR_REPEAT := 1.0
 const PLASTER_CAP := Color(0.36, 0.27, 0.22)
 const HALF_CAP := Color(0.5, 0.3, 0.17)
 const METAL := Color(0.45, 0.49, 0.55)
@@ -25,7 +25,7 @@ const SIGN_DARK := Color(0.12, 0.12, 0.14)
 var structures: Dictionary[StringName, StructureDef] = {}
 
 var _cache: Dictionary[StringName, ArrayMesh] = {}
-var _floors: Dictionary[StringName, PlaneMesh] = {}
+var _floors: Dictionary[StringName, StandardMaterial3D] = {}
 var _materials: Dictionary[StringName, StandardMaterial3D] = {}
 
 
@@ -47,59 +47,49 @@ func shown_height(wall_id: StringName, low: bool) -> float:
 	return minf(full_height(wall_id), LOW) if low else full_height(wall_id)
 
 
-func wall(wall_id: StringName, low: bool) -> ArrayMesh:
-	var key := StringName("wall %s %s" % [wall_id, low])
-	if not _cache.has(key):
-		var kit := MeshKit.new()
-		var def: StructureDef = structures[wall_id]
-		var height := shown_height(wall_id, low)
-		if def.height > 0.0 and not low:
-			_half_wall(kit, def, SPAN, height)
-		else:
-			_infill(kit, def, 0.0, SPAN, 0.0, height, true)
-			if def.see_through and def.height == 0.0 and not low:
-				kit.slab(0.0, 0.0, 0.0, SPAN, 0.12, THICK, METAL)
-		_cache[key] = kit.commit()
-	return _cache[key]
+## A stretch of plain wall along the kit's X axis, centered on its origin.
+func wall(kit: MeshKit, wall_id: StringName, low: bool, length: float) -> void:
+	var def: StructureDef = structures[wall_id]
+	var height := shown_height(wall_id, low)
+	if def.height > 0.0 and not low:
+		_half_wall(kit, def, length, height)
+		return
+	_infill(kit, def, 0.0, length, 0.0, height, true)
+	if def.see_through and def.height == 0.0 and not low:
+		kit.slab(0.0, 0.0, 0.0, length, 0.12, THICK, METAL)
 
 
-## The piece where edges meet. `thin` hides it inside a taller post on the same corner.
-func post(wall_id: StringName, low: bool, thin: bool = false) -> ArrayMesh:
-	var key := StringName("post %s %s %s" % [wall_id, low, thin])
-	if not _cache.has(key):
-		var kit := MeshKit.new()
-		var def: StructureDef = structures[wall_id]
-		var width := THICK - 0.004 if thin else THICK
-		var height := shown_height(wall_id, low)
-		if def.height > 0.0 and not low:
-			_half_wall(kit, def, width, height)
-		elif def.see_through and def.height == 0.0:
-			kit.slab(0.0, 0.0, 0.0, width, height - 0.04, width, METAL)
-			kit.slab(0.0, height - 0.04, 0.0, width, 0.04, width, GLASS_EDGE)
-		else:
-			kit.slab(0.0, 0.0, 0.0, width, height - 0.04, width, def.color, _wall_material(wall_id))
-			kit.slab(0.0, height - 0.04, 0.0, width, 0.04, width, _cap_color(def))
-		_cache[key] = kit.commit()
-	return _cache[key]
+## The piece where walls end, turn or meet. `thin` hides it inside a taller post on the same corner.
+func post(kit: MeshKit, wall_id: StringName, low: bool, thin: bool = false) -> void:
+	var def: StructureDef = structures[wall_id]
+	var width := THICK - 0.004 if thin else THICK
+	var height := shown_height(wall_id, low)
+	if def.height > 0.0 and not low:
+		# Square, so that a free end has as wide a cap as the wall running into it from either way.
+		# The cap stands a hair higher, to lie cleanly over the wall's.
+		kit.slab(0.0, 0.0, 0.0, width, height - 0.08, width, def.color, _wall_material(wall_id))
+		kit.slab(0.0, height - 0.08, 0.0, width + 0.08, 0.082, width + 0.08, HALF_CAP)
+	elif def.see_through and def.height == 0.0:
+		kit.slab(0.0, 0.0, 0.0, width, height - 0.04, width, METAL)
+		kit.slab(0.0, height - 0.04, 0.0, width, 0.04, width, GLASS_EDGE)
+	else:
+		kit.slab(0.0, 0.0, 0.0, width, height - 0.04, width, def.color, _wall_material(wall_id))
+		kit.slab(0.0, height - 0.04, 0.0, width, 0.04, width, _cap_color(def))
 
 
-## A door or window with the wall around it, given the wall type of each edge it covers.
-func opening(opening_id: StringName, wall_ids: PackedStringArray, low: bool) -> ArrayMesh:
-	var key := StringName("opening %s %s %s" % [opening_id, ",".join(wall_ids), low])
-	if not _cache.has(key):
-		var kit := MeshKit.new()
-		var def: StructureDef = structures[opening_id]
-		var around: Array[StructureDef] = []
-		for wall_id: String in wall_ids:
-			around.append(structures[StringName(wall_id)])
-		var span := def.width - THICK
-		var height := shown_height(around[0].id, low)
-		if def.kind == StructureDef.Kind.WINDOW:
-			_window(kit, def, around, span, height)
-		else:
-			_door(kit, def, around, span, height)
-		_cache[key] = kit.commit()
-	return _cache[key]
+## A door or window with the wall around it, given the wall type of each edge it covers. It runs
+## along the kit's X axis, centered on the whole run, so nothing stands in the middle of it.
+func opening(kit: MeshKit, opening_id: StringName, wall_ids: PackedStringArray, low: bool) -> void:
+	var def: StructureDef = structures[opening_id]
+	var around: Array[StructureDef] = []
+	for wall_id: String in wall_ids:
+		around.append(structures[StringName(wall_id)])
+	var span := def.width * BuildGrid.CELL - THICK
+	var height := shown_height(around[0].id, low)
+	if def.kind == StructureDef.Kind.WINDOW:
+		_window(kit, def, around, span, height)
+	else:
+		_door(kit, def, around, span, height)
 
 
 ## How many edges the widest door or window covers.
@@ -114,8 +104,8 @@ func widest_opening() -> int:
 func _around(kit: MeshKit, walls: Array[StructureDef], span: float, bottom: float, top: float,
 		capped: bool) -> void:
 	for i: int in walls.size():
-		var from := maxf(-walls.size() * 0.5 + i, -span * 0.5)
-		var to := minf(-walls.size() * 0.5 + i + 1.0, span * 0.5)
+		var from := maxf((i - walls.size() * 0.5) * BuildGrid.CELL, -span * 0.5)
+		var to := minf((i + 1 - walls.size() * 0.5) * BuildGrid.CELL, span * 0.5)
 		_infill(kit, walls[i], (from + to) * 0.5, to - from, bottom, top, capped)
 
 
@@ -138,11 +128,11 @@ func panel(low: bool) -> ArrayMesh:
 
 
 func panel_width() -> float:
-	return (structures[SLIDING].width - THICK - 0.14) * 0.5
+	return (structures[SLIDING].width * BuildGrid.CELL - THICK - 0.14) * 0.5
 
 
-## One cell of floor.
-func floor_mesh(floor_id: StringName) -> PlaneMesh:
+## One texture covers FLOOR_REPEAT meters; the mesh's UVs say where on it each corner falls.
+func floor_material(floor_id: StringName) -> StandardMaterial3D:
 	if not _floors.has(floor_id):
 		var def: StructureDef = structures[floor_id]
 		var texture: ImageTexture
@@ -159,10 +149,7 @@ func floor_mesh(floor_id: StringName) -> PlaneMesh:
 				color = Color(0.9, 0.9, 0.86)
 			_:
 				texture = PixelTextures.tiles(5)
-		var mesh := PlaneMesh.new()
-		mesh.size = Vector2.ONE
-		mesh.material = PixelTextures.material(texture, color, false)
-		_floors[floor_id] = mesh
+		_floors[floor_id] = PixelTextures.material(texture, color, false)
 	return _floors[floor_id]
 
 
@@ -180,9 +167,8 @@ func _wall_material(wall_id: StringName) -> StandardMaterial3D:
 			_materials[wall_id] = MeshKit.solid_material()
 		else:
 			var made := PixelTextures.material(texture)
-			# One repeat per meter, so a pattern carries on from segment to segment.
+			# One repeat per meter of the grid.
 			made.uv1_scale = Vector3.ONE
-			made.uv1_offset = Vector3(0.5, 0.0, 0.5)
 			_materials[wall_id] = made
 	return _materials[wall_id]
 
@@ -246,7 +232,7 @@ func _door(kit: MeshKit, def: StructureDef, around: Array[StructureDef], span: f
 		kit.slab(0.0, 0.0, 0.0, span - jamb * 2.0, 0.02, THICK + 0.2, METAL.darkened(0.25))
 	else:
 		kit.slab(0.0, 0.0, 0.0, span - jamb * 2.0, 0.02, THICK + 0.02, frame.lightened(0.25))
-	if def.width > 1 and not sliding:
+	if def.width * BuildGrid.CELL > 1.0 and not sliding:
 		# Two leaves folded flat into the frame, kept close to the wall line so furniture stays clear.
 		for side: float in [-1.0, 1.0]:
 			var x := side * (span * 0.5 - jamb - 0.09)
@@ -259,7 +245,7 @@ func _door(kit: MeshKit, def: StructureDef, around: Array[StructureDef], span: f
 
 
 func _window(kit: MeshKit, def: StructureDef, around: Array[StructureDef], span: float, height: float) -> void:
-	var shop := def.width > 1
+	var shop := def.width * BuildGrid.CELL > 1.0
 	var sill := SHOP_SILL if shop else SILL
 	var head := SHOP_HEAD if shop else HEAD
 	if height <= sill:

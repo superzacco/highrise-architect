@@ -280,7 +280,9 @@ static func _small_button(parent: Control, text: String, width: float) -> Button
 func _size_name(value: Vector2i) -> String:
 	if value == ListFilter.ANY:
 		return "Any"
-	return "%d m" % value.x if _widths else "%dx%d" % [value.x, value.y]
+	if _widths:
+		return BuildPlan.meters(value.x) + " m"
+	return "%sx%s" % [BuildPlan.meters(value.x), BuildPlan.meters(value.y)]
 
 
 func _pages() -> int:

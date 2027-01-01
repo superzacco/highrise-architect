@@ -5,30 +5,26 @@ extends Node3D
 const PLAYER: PackedScene = preload("res://view/player/player.tscn")
 ## Open ground, well away from the shop.
 const FIELD: Vector3 = Vector3(100.0, 0.0, 100.0)
+const UP: float = BuildGrid.LEVEL_HEIGHT
 
 var world: World
 var player: Player
 var failures: int = 0
 var pressed_log: Array[Vector2i] = []
-var hold_log: Array[float] = []
 var names_seen: PackedStringArray = PackedStringArray()
 var selected_seen: int = -1
 
 
 func _ready() -> void:
 	InputSetup.register()
-	var defs: Array[ObjectDef] = [
-		_def(&"dry_shelf", Vector2i(2, 1), 1.6), _def(&"till", Vector2i(2, 1), 1.0),
-		_def(&"computer_desk", Vector2i(2, 1), 1.0), _def(&"dumpster", Vector2i(2, 1), 1.2),
-		_def(&"tall", Vector2i.ONE, 2.1),
-	]
+	var defs: Array[ObjectDef] = GameRoot._load_defs()
+	defs.append(_def(&"tall", _c(1, 1), 2.1))
 	world = World.new(defs, 1)
 	world.start_shop()
 	player = PLAYER.instantiate()
 	add_child(player)
 	player.setup(world)
 	player.interaction.pressed.connect(func(g: int, o: int) -> void: pressed_log.append(Vector2i(g, o)))
-	player.interaction.hold_progress.connect(func(_g: int, _o: int, s: float) -> void: hold_log.append(s))
 	player.interaction.targets_changed.connect(func(n: PackedStringArray, s: int) -> void:
 		names_seen = n
 		selected_seen = s)
@@ -292,7 +288,7 @@ func _game_speed() -> void:
 
 
 func _doors() -> void:
-	# The street door of the starting shop is world x 0..1 on the line z = 2; walls are 0.1 thick.
+	# World is grid meters less 24. The street door is world x 0..1 on the line z = 2; walls are 0.1 thick.
 	for start_x: float in [0.5, 0.32, 0.68]:
 		await _walk(Vector3(start_x, 0.0, 4.5), 0.0, [KEY_W], 60)
 		_check("walks through a 1 m door from x %.2f" % start_x, player.global_position.z < 0.5,
@@ -307,21 +303,23 @@ func _doors() -> void:
 	world.clock.set_speed(1)
 	await _walk(Vector3(2.5, 0.0, 4.0), 0.0, [KEY_SHIFT, KEY_W], 60)
 	_check("a wall stops the body", player.global_position.z > 2.3, "ended at %s" % player.global_position)
-	# Back room door: world x = -2, z -4..-3.
-	await _walk(Vector3(0.0, 0.0, -3.5), PI / 2.0, [KEY_W], 60)
-	_check("walks through the inside door", player.global_position.x < -2.5, "ended at %s" % player.global_position)
+	# The staff door into the back room, world x = 1, z -4..-3, and the door out of it at x = 4.
+	await _walk(Vector3(-0.5, 0.0, -3.5), -PI / 2.0, [KEY_W], 60)
+	_check("walks through the staff door", player.global_position.x > 1.5, "ended at %s" % player.global_position)
+	await _walk(Vector3(2.5, 0.0, -3.5), -PI / 2.0, [KEY_W], 60)
+	_check("walks out of the back door", player.global_position.x > 4.5, "ended at %s" % player.global_position)
 	# Sliding along a long wall must not catch on the joins between cells.
 	await _walk(Vector3(-1.0, 0.0, 1.55), -PI / 2.0 - 0.3, [KEY_W], 60)
 	_check("slides along a wall without catching", player.global_position.x > 2.5, "ended at %s" % player.global_position)
 
 
 func _interaction() -> void:
-	# Till: cells 25..26 x 24, world x 1..3, z 0..1.
-	await _walk(Vector3(2.0, 0.0, -1.5), PI, [], 1)
+	# Till: world x 1.5..3.5, z 0..1.
+	await _walk(Vector3(2.5, 0.0, -1.5), PI, [], 1)
 	player.look(_degrees(0.0, 30.0))
 	await _ticks(3)
-	_check("targets the till", names_seen.size() == 1 and names_seen[0] == "till", str(names_seen))
-	_check("brackets frame the till", _brackets_frame(Vector3(2.0, 0.5, 0.5)), "corner positions")
+	_check("targets the till", names_seen.size() == 1 and names_seen[0] == "Till", str(names_seen))
+	_check("brackets frame the till", _brackets_frame(Vector3(2.5, 0.5, 0.5)), "corner positions")
 	var till: Vector2i = player.interaction.get_selected()
 	_tap(KEY_F)
 	await _ticks(2)
@@ -329,8 +327,6 @@ func _interaction() -> void:
 	pressed_log.clear()
 	_mouse(MOUSE_BUTTON_LEFT, true)
 	await _ticks(60)
-	_check("holding emits progress", hold_log.size() > 50 and absf(hold_log[-1] - 1.0) < 0.1,
-			"%d emits, last %.2f s" % [hold_log.size(), hold_log[-1] if not hold_log.is_empty() else 0.0])
 	_check("nothing pressed until release", pressed_log.is_empty(), str(pressed_log))
 	_mouse(MOUSE_BUTTON_LEFT, false)
 	await _ticks(2)
@@ -348,19 +344,19 @@ func _interaction() -> void:
 		_check("button down %d ticks %s" % [held, "clicks" if is_click else "does not click"],
 				pressed_log == expected, str(pressed_log))
 
-	await _walk(Vector3(2.0, 0.0, 3.2), 0.0, [], 1)
+	await _walk(Vector3(2.5, 0.0, 3.2), 0.0, [], 1)
 	player.look(_degrees(0.0, 25.0))
 	await _ticks(3)
 	_check("walls block the crosshair", names_seen.is_empty(), str(names_seen))
 	_check("brackets hide with no target", not _brackets_shown(), "corner visibility")
-	await _walk(Vector3(2.0, 0.0, -4.0), PI, [], 1)
+	await _walk(Vector3(-2.5, 0.0, 0.5), -PI / 2.0, [], 1)
 	player.look(_degrees(0.0, 13.0))
 	await _ticks(3)
 	_check("nothing beyond 3 m", names_seen.is_empty(), str(names_seen))
 
 	# Two things in a line: the wheel chooses between them.
-	world.build.place_object(0, 0, &"dry_shelf", Vector2i(25, 22), 0)
-	await _walk(Vector3(2.0, 0.0, -2.7), PI, [], 1)
+	world.build.place_object(0, 0, &"dry_shelf", _c(24.5, 23.5), 1)
+	await _walk(Vector3(-0.8, 0.0, 0.5), -PI / 2.0, [], 1)
 	player.look(_degrees(0.0, 19.0))
 	await _ticks(3)
 	_check("collects targets one behind another", names_seen.size() == 2, str(names_seen))
@@ -378,6 +374,15 @@ func _interaction() -> void:
 	_check("inactive ignores movement keys", player.global_position.distance_to(at) < 0.05, str(player.global_position))
 	_key(KEY_W, false)
 	_check("eye camera does not draw the own body", player.camera.cull_mask & Player.BODY_RENDER_LAYER == 0, "cull mask")
+
+
+## Cells for a place or a length in grid meters.
+static func _c(x: float, y: float) -> Vector2i:
+	return Vector2i((Vector2(x, y) / BuildGrid.CELL).round())
+
+
+static func _r(x: float, y: float, width: float, depth: float) -> Rect2i:
+	return Rect2i(_c(x, y), _c(width, depth))
 
 
 func _def(id: StringName, size: Vector2i, height: float) -> ObjectDef:
@@ -521,21 +526,21 @@ func _geometry() -> void:
 	player.set_active(true)
 	world.money.earn(1000000, &"test")
 
-	# The street wall (world z = 2) and the till (world x 1..3, z 0..1).
+	# The street wall (world z = 2) and the till (world x 1.5..3.5, z 0..1).
 	await _crouch_beside("the street wall", Vector3(2.5, 0.0, 3.5), 0.0)
-	await _crouch_beside("the till", Vector3(2.0, 0.0, -1.5), PI)
+	await _crouch_beside("the till", Vector3(2.5, 0.0, -1.5), PI)
 
-	world.build.place_object(0, 0, &"tall", Vector2i(27, 25), 0)
+	world.build.place_object(0, 0, &"tall", _c(27, 25), 0)
 	await _jump_at_wall("a 2.1 m object", world.get_grid(0), Vector3(27.5, 2.1, 25.5), 26.0)
 
-	await _place(Vector3(2.5, 3.3, 2.0), -PI / 2.0)
+	await _place(Vector3(2.5, UP + 0.3, 2.0), -PI / 2.0)
 	await _ticks(40)
-	_check("stands on a wall top", absf(player.global_position.y - 3.0) < 0.05 and player.is_grounded(),
+	_check("stands on a wall top", absf(player.global_position.y - UP) < 0.05 and player.is_grounded(),
 			"feet %.3f" % player.global_position.y)
 	_key(KEY_W, true)
 	await _ticks(12)
 	_release_all()
-	_check("walks along a wall top", player.global_position.x > 3.0 and absf(player.global_position.y - 3.0) < 0.05,
+	_check("walks along a wall top", player.global_position.x > 3.0 and absf(player.global_position.y - UP) < 0.05,
 			"at %s" % player.global_position)
 
 	for edge_at: float in [998.0, 4998.0]:
@@ -546,22 +551,22 @@ func _geometry() -> void:
 				"at %s" % player.global_position)
 
 	# A floor one level up, outside the shop: grid x 20..24, y 27..30.
-	world.build.place_floor(0, 1, Rect2i(20, 27, 4, 3))
-	await _place(Vector3(-3.0, 3.3, 4.5), -PI / 2.0)
+	world.build.place_floor(0, 1, _r(20, 27, 4, 3))
+	await _place(Vector3(-3.0, UP + 0.3, 4.5), -PI / 2.0)
 	await _ticks(40)
-	_check("a level 1 floor holds the player", absf(player.global_position.y - 3.0) < 0.05,
+	_check("a level 1 floor holds the player", absf(player.global_position.y - UP) < 0.05,
 			"feet %.3f" % player.global_position.y)
 	_key(KEY_W, true)
 	await _ticks(30)
 	_release_all()
-	_check("walks across a level 1 floor", player.global_position.x > -1.5 and absf(player.global_position.y - 3.0) < 0.05,
+	_check("walks across a level 1 floor", player.global_position.x > -1.5 and absf(player.global_position.y - UP) < 0.05,
 			"at %s" % player.global_position)
 
 	# An L-shaped upper floor over the shop: two slabs and the walls under them, all flush.
-	world.build.place_floor(0, 1, Rect2i(19, 19, 9, 4))
-	world.build.place_floor(0, 1, Rect2i(19, 23, 5, 3))
-	for run: Array in [[Vector3(-4.5, 3.05, -3.5), -PI / 2.0], [Vector3(-3.5, 3.05, -4.5), PI], [Vector3(3.5, 3.05, -2.5), PI / 2.0],
-			[Vector3(-4.5, 3.05, -4.5), -PI / 2.0 - 0.7]]:
+	world.build.place_floor(0, 1, _r(19, 19, 9, 4))
+	world.build.place_floor(0, 1, _r(19, 23, 5, 3))
+	for run: Array in [[Vector3(-4.5, UP + 0.05, -3.5), -PI / 2.0], [Vector3(-3.5, UP + 0.05, -4.5), PI], [Vector3(3.5, UP + 0.05, -2.5), PI / 2.0],
+			[Vector3(-4.5, UP + 0.05, -4.5), -PI / 2.0 - 0.7]]:
 		await _place(run[0], run[1])
 		await _ticks(20)
 		_key(KEY_SHIFT, true)
@@ -569,14 +574,14 @@ func _geometry() -> void:
 		var off: float = 0.0
 		for i: int in 45:
 			await _tick()
-			off = maxf(off, absf(player.global_position.y - 3.0))
+			off = maxf(off, absf(player.global_position.y - UP))
 		_release_all()
 		_check("no bumps running over an upper floor from %s" % run[0], off < 0.02, "height off by up to %.3f m" % off)
 
 	# A grid added after setup(), 1.5 m up.
 	var raised: BuildGrid = _add_grid(1, Vector3(40.0, 1.5, 40.0), 0.0)
 	await _ticks(2)
-	world.build.place_floor(1, 0, Rect2i(0, 0, 6, 6))
+	world.build.place_floor(1, 0, _r(0, 0, 6, 6))
 	await _place(Vector3(42.0, 1.8, 42.0))
 	await _ticks(40)
 	_check("a grid at y 1.5 holds the player", absf(player.global_position.y - raised.origin.y) < 0.05,
@@ -589,9 +594,7 @@ func _geometry() -> void:
 	await _place(Vector3(62.5, 0.0, 62.1), PI)
 	_add_grid(2, Vector3(60.0, 0.0, 60.0), 0.0)
 	await _ticks(2)
-	var edges: Array[Vector3i] = []
-	for x: int in 6:
-		edges.append(Vector3i(x, 3, 0))
+	var edges := Builder.line_edges(_c(0, 3), _c(6, 3))
 	world.build.place_walls(2, 0, edges)
 	await _ticks(2)
 	_key(KEY_W, true)
@@ -601,18 +604,16 @@ func _geometry() -> void:
 			"ended at %s" % player.global_position)
 
 	var turned: BuildGrid = _add_grid(3, Vector3(80.0, 0.0, 80.0), 0.5)
-	edges.clear()
-	for x: int in 8:
-		edges.append(Vector3i(x, 3, 0))
+	edges = Builder.line_edges(_c(0, 3), _c(8, 3))
 	world.build.place_walls(3, 0, edges)
-	world.build.place_object(3, 0, &"tall", Vector2i(2, 2), 0)
+	world.build.place_object(3, 0, &"tall", _c(2, 2), 0)
 	await _crouch_beside("a turned wall", turned.get_transform() * Vector3(5.5, 0.0, 1.5), PI + turned.yaw)
 	await _jump_at_wall("a 2.1 m object on a turned grid", turned, Vector3(2.5, 2.1, 2.5), 3.0)
 
 
 func _add_grid(id: int, origin: Vector3, yaw: float) -> BuildGrid:
-	var grid: BuildGrid = BuildGrid.new(id, Vector2i(10, 10), origin, yaw)
-	grid.owned.append(Rect2i(0, 0, 10, 10))
+	var grid: BuildGrid = BuildGrid.new(id, _c(10, 10), origin, yaw)
+	grid.owned.append(_r(0, 0, 10, 10))
 	world.grids.append(grid)
 	return grid
 

@@ -43,6 +43,9 @@ class Plan:
 	var drop_floors: Array[Vector2i] = []
 	var drop_walls: Array[Vector3i] = []
 	var drop_objects: Array[PlacedObject] = []
+	## Prices paid for what gets money back, summed by the share that comes back.
+	var full_refunds: int = 0
+	var late_refunds: int = 0
 	## Types of the floors in add_floors, and of the walls in add_walls and swap_walls.
 	var floor_id: StringName
 	var wall_id: StringName
@@ -231,9 +234,9 @@ func _plan_area(grid_id: int, level: int, area: Rect2i, with_walls: bool, wall_i
 			if there == floor_id or (with_walls and there != &""):
 				continue
 			plan.add_floors.append(cell)
-			cost += floor_def.price
+			cost += floor_def.unit_price()
 			if there != &"":
-				cost -= _refund(_structures[there].price, plan.grid.floor_tick(level, cell))
+				_refund(plan, _structures[there].unit_price(), plan.grid.floor_tick(level, cell))
 	if with_walls:
 		for edge: Vector3i in Edges.border(area):
 			if plan.grid.get_edge(level, edge) != BuildGrid.EdgeKind.NONE:
@@ -242,8 +245,8 @@ func _plan_area(grid_id: int, level: int, area: Rect2i, with_walls: bool, wall_i
 			if problem != "":
 				return _refuse(plan, problem)
 			plan.add_walls.append(edge)
-		cost += plan.add_walls.size() * wall_def.price
-	return _price(plan, cost)
+		cost += plan.add_walls.size() * wall_def.unit_price()
+	return _price(plan, cost - _refunded(plan))
 
 
 func _plan_walls(grid_id: int, level: int, edges: Array[Vector3i], wall_id: StringName) -> Plan:
@@ -272,13 +275,14 @@ func _plan_walls(grid_id: int, level: int, edges: Array[Vector3i], wall_id: Stri
 			if problem != "":
 				return _refuse(plan, problem)
 			plan.add_walls.append(edge)
-			cost += wall_def.price
+			cost += wall_def.unit_price()
 			continue
 		if not wall_def.holds_openings and plan.grid.get_opening(level, edge) != null:
 			continue
 		plan.swap_walls.append(edge)
-		cost += wall_def.price - _refund(_structures[there].price, plan.grid.wall_tick(level, edge))
-	return _price(plan, cost)
+		cost += wall_def.unit_price()
+		_refund(plan, _structures[there].unit_price(), plan.grid.wall_tick(level, edge))
+	return _price(plan, cost - _refunded(plan))
 
 
 func _plan_opening(grid_id: int, level: int, first: Vector3i, def_id: StringName) -> Plan:
@@ -304,14 +308,14 @@ func _plan_opening(grid_id: int, level: int, first: Vector3i, def_id: StringName
 	if _side_wall_between(plan.grid, level, edges):
 		return _refuse(plan, WALL_IN_WAY)
 
-	var cost: int = def.price
+	var cost: int = def.unit_price()
 	var replaced: Dictionary[Vector3i, bool] = {}
 	for edge: Vector3i in edges:
 		var old: GridOpening = plan.grid.get_opening(level, edge)
 		if old == null or replaced.has(old.first):
 			continue
 		replaced[old.first] = true
-		cost -= _refund(_structures[old.def_id].price, plan.grid.opening_tick(level, old.first))
+		_refund(plan, _structures[old.def_id].unit_price(), plan.grid.opening_tick(level, old.first))
 		plan.clear_openings.append_array(old.edges())
 	# A doorway that turns into wall or window must not close on the owner.
 	for edge: Vector3i in plan.clear_openings:
@@ -321,7 +325,7 @@ func _plan_opening(grid_id: int, level: int, first: Vector3i, def_id: StringName
 			return _refuse(plan, IN_THE_WAY_YOURSELF)
 	plan.opening_edges = edges
 	plan.opening = def
-	return _price(plan, cost)
+	return _price(plan, cost - _refunded(plan))
 
 
 func _plan_object(grid_id: int, level: int, def_id: StringName, cell: Vector2i, rotation: int) -> Plan:
@@ -334,7 +338,7 @@ func _plan_object(grid_id: int, level: int, def_id: StringName, cell: Vector2i, 
 	var problem: String = _placement_problem(plan.grid, level, PlacedObject.rect_for(cell, def.size, rotation), -1)
 	if problem != "":
 		return _refuse(plan, problem)
-	if _someone_touches(plan.grid.id, level, Rect2(PlacedObject.rect_for(cell, def.size, rotation)), 0.0):
+	if _someone_touches(plan.grid.id, level, BuildGrid.rect_of(PlacedObject.rect_for(cell, def.size, rotation)), 0.0):
 		return _refuse(plan, IN_THE_WAY_YOURSELF)
 	plan.new_object = _make_object(plan.grid, level, def, cell, rotation)
 	return _price(plan, def.price)
@@ -353,7 +357,7 @@ func _plan_move(grid_id: int, object_id: int, level: int, cell: Vector2i, rotati
 	var problem: String = _placement_problem(plan.grid, level, target, object_id)
 	if problem != "":
 		return _refuse(plan, problem)
-	if _someone_touches(plan.grid.id, level, Rect2(target), 0.0):
+	if _someone_touches(plan.grid.id, level, BuildGrid.rect_of(target), 0.0):
 		return _refuse(plan, IN_THE_WAY_YOURSELF)
 	plan.moved = object
 	plan.to_level = level
@@ -375,7 +379,8 @@ func _plan_remove_object(grid_id: int, object_id: int) -> Plan:
 	plan.level = object.level
 	plan.drop_objects.append(object)
 	plan.result.object_id = object_id
-	return _price(plan, -_refund(object.price_paid, object.placed_tick))
+	_refund(plan, object.price_paid, object.placed_tick)
+	return _price(plan, -_refunded(plan))
 
 
 func _plan_remove_edges(grid_id: int, level: int, edges: Array[Vector3i]) -> Plan:
@@ -383,14 +388,13 @@ func _plan_remove_edges(grid_id: int, level: int, edges: Array[Vector3i]) -> Pla
 	if not plan.result.ok:
 		return plan
 	var seen: Dictionary[Vector3i, bool] = {}
-	var refund: int = 0
 	for edge: Vector3i in edges:
 		if not _owns_edge(plan.grid, edge):
 			return _refuse(plan, NOT_YOURS)
-		refund += _take_wall(plan, edge, seen)
+		_take_wall(plan, edge, seen)
 	if plan.drop_walls.is_empty():
 		return _refuse(plan, NOTHING_TO_REMOVE)
-	return _price(plan, -refund)
+	return _price(plan, -_refunded(plan))
 
 
 func _plan_bulldoze(grid_id: int, level: int, area: Rect2i) -> Plan:
@@ -401,44 +405,41 @@ func _plan_bulldoze(grid_id: int, level: int, area: Rect2i) -> Plan:
 		return _refuse(plan, NOTHING_SELECTED)
 	if not _owns_area(plan.grid, area):
 		return _refuse(plan, NOT_YOURS)
-	var refund: int = 0
 	for object: PlacedObject in plan.grid.get_objects_in(level, area):
 		plan.drop_objects.append(object)
-		refund += _refund(object.price_paid, object.placed_tick)
+		_refund(plan, object.price_paid, object.placed_tick)
 	for y: int in range(area.position.y, area.end.y):
 		for x: int in range(area.position.x, area.end.x):
 			var cell := Vector2i(x, y)
 			var there: StringName = plan.grid.get_floor_id(level, cell)
 			if there != &"":
 				plan.drop_floors.append(cell)
-				refund += _refund(_structures[there].price, plan.grid.floor_tick(level, cell))
+				_refund(plan, _structures[there].unit_price(), plan.grid.floor_tick(level, cell))
 	var edges: Array[Vector3i] = Edges.border(area)
 	edges.append_array(Edges.inside(area))
 	var seen: Dictionary[Vector3i, bool] = {}
 	for edge: Vector3i in edges:
-		refund += _take_wall(plan, edge, seen)
+		_take_wall(plan, edge, seen)
 	if plan.drop_objects.is_empty() and plan.drop_floors.is_empty() and plan.drop_walls.is_empty():
 		return _refuse(plan, NOTHING_TO_REMOVE)
-	return _price(plan, -refund)
+	return _price(plan, -_refunded(plan))
 
 
-## Plans the removal of the wall here, with the whole of any opening in it, and returns the refund.
+## Plans the removal of the wall here, with the whole of any opening in it, and counts their refunds.
 ## The wall and the opening are each refunded by their own age.
-func _take_wall(plan: Plan, edge: Vector3i, seen: Dictionary[Vector3i, bool]) -> int:
+func _take_wall(plan: Plan, edge: Vector3i, seen: Dictionary[Vector3i, bool]) -> void:
 	if seen.has(edge) or plan.grid.get_edge(plan.level, edge) == BuildGrid.EdgeKind.NONE:
-		return 0
-	var total: int = 0
+		return
 	var edges: Array[Vector3i] = [edge]
 	var opening: GridOpening = plan.grid.get_opening(plan.level, edge)
 	if opening != null:
 		edges = opening.edges()
-		total += _refund(_structures[opening.def_id].price, plan.grid.opening_tick(plan.level, opening.first))
+		_refund(plan, _structures[opening.def_id].unit_price(), plan.grid.opening_tick(plan.level, opening.first))
 	for part: Vector3i in edges:
 		seen[part] = true
 		plan.drop_walls.append(part)
 		var wall: StructureDef = _structures[plan.grid.get_wall_id(plan.level, part)]
-		total += _refund(wall.price, plan.grid.wall_tick(plan.level, part))
-	return total
+		_refund(plan, wall.unit_price(), plan.grid.wall_tick(plan.level, part))
 
 
 ## Carries out an accepted plan, settles the money, then reports what changed.
@@ -605,7 +606,8 @@ func _someone_touches(grid_id: int, level: int, area: Rect2, margin: float) -> b
 
 func _wall_hits_someone(grid: BuildGrid, level: int, edge: Vector3i) -> bool:
 	var along: Vector2 = Vector2.RIGHT if edge.z == Edges.NORTH else Vector2.DOWN
-	var line := Rect2(Vector2(edge.x, edge.y), Vector2.ZERO).expand(Vector2(edge.x, edge.y) + along)
+	var start: Vector2 = BuildGrid.corner(Vector2i(edge.x, edge.y))
+	var line := Rect2(start, Vector2.ZERO).expand(start + along * BuildGrid.CELL)
 	return _someone_touches(grid.id, level, line, SimTuning.WALL_THICKNESS / 2.0)
 
 
@@ -657,12 +659,19 @@ func _side_wall_between(grid: BuildGrid, level: int, edges: Array[Vector3i]) -> 
 	return false
 
 
-## Full price up to FULL_REFUND_MINUTES after buying, then a share of it, rounded down.
-func _refund(price_paid: int, placed_tick: int) -> int:
+## Counts one thing that gets money back.
+func _refund(plan: Plan, price_paid: int, placed_tick: int) -> void:
 	var age_minutes: float = (_clock.ticks - placed_tick) * Clock.MINUTES_PER_TICK
 	if age_minutes <= BuildPrices.FULL_REFUND_MINUTES + 0.001:
-		return price_paid
-	return floori(price_paid * BuildPrices.LATE_REFUND)
+		plan.full_refunds += price_paid
+	else:
+		plan.late_refunds += price_paid
+
+
+## What the whole action gets back: the full price up to FULL_REFUND_MINUTES after buying, then a share
+## of it. Rounded down once, on the total, so that whole meters give exact amounts.
+func _refunded(plan: Plan) -> int:
+	return plan.full_refunds + floori(plan.late_refunds * BuildPrices.LATE_REFUND)
 
 
 func _touch(dirty: Dictionary[int, Rect2i], level: int, area: Rect2i) -> void:

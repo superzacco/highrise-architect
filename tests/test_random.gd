@@ -25,20 +25,27 @@ class Books:
 	var prices: Dictionary[StringName, int] = {}
 	var sizes: Dictionary[StringName, Vector2i] = {}
 
+	## Prices of what the current action gives back, in full or at the late rate.
+	var back_full: int = 0
+	var back_late: int = 0
+
 	## What an accepted action should cost, recording its effect. Call with the tick it happened on.
+	## Late refunds are rounded once, on the action's total.
 	func apply(method: String, args: Array, now: int, new_id: int) -> int:
 		var cost: int = 0
+		back_full = 0
+		back_late = 0
 		match method:
 			"place_room":
 				var area: Rect2i = args[2]
 				for cell: Vector2i in _cells(area):
 					if not floors.has(cell):
 						floors[cell] = [args[4], now]
-						cost += types[args[4]].price
+						cost += types[args[4]].unit_price()
 				for edge: Vector3i in Edges.border(area):
 					if not walls.has(edge):
 						walls[edge] = [args[3], now]
-						cost += types[args[3]].price
+						cost += types[args[3]].unit_price()
 			"place_floor":
 				for cell: Vector2i in _cells(args[2]):
 					cost += _lay(floors, cell, args[3], now)
@@ -59,22 +66,22 @@ class Books:
 				var object_id: int = args[1]
 				objects[object_id] = [objects[object_id][0], args[3], args[4], objects[object_id][3]]
 			"remove_object":
-				cost = -_take_object(args[1], now)
+				_take_object(args[1], now)
 			"remove_edges":
 				for edge: Vector3i in args[2]:
-					cost -= _take_wall(edge, now)
+					_take_wall(edge, now)
 			"bulldoze":
 				var area: Rect2i = args[2]
 				for object_id: int in objects.keys():
 					if footprint(object_id).intersects(area):
-						cost -= _take_object(object_id, now)
+						_take_object(object_id, now)
 				for cell: Vector2i in _cells(area):
 					if floors.has(cell):
-						cost -= _refund_of(floors[cell], now)
+						_refund_of(floors[cell], now)
 						floors.erase(cell)
 				for edge: Vector3i in Edges.border(area) + Edges.inside(area):
-					cost -= _take_wall(edge, now)
-		return cost
+					_take_wall(edge, now)
+		return cost - back_full - floori(back_late * BuildPrices.LATE_REFUND)
 
 	func footprint(object_id: int) -> Rect2i:
 		var record: Array = objects[object_id]
@@ -94,9 +101,9 @@ class Books:
 	func _lay(book: Dictionary, at: Variant, type: StringName, now: int) -> int:
 		if book.has(at) and book[at][0] == type:
 			return 0
-		var cost: int = types[type].price
+		var cost: int = types[type].unit_price()
 		if book.has(at):
-			cost -= _refund_of(book[at], now)
+			_refund_of(book[at], now)
 		book[at] = [type, now]
 		return cost
 
@@ -104,49 +111,49 @@ class Books:
 		if openings.has(first) and openings[first][0] == type:
 			return 0
 		var edges: Array[Vector3i] = Builder.opening_edges(first, types[type].width)
-		var cost: int = types[type].price
+		var cost: int = types[type].unit_price()
 		for edge: Vector3i in edges:
-			cost -= _take_opening(edge, now)
+			_take_opening(edge, now)
 		openings[first] = [type, now]
 		for edge: Vector3i in edges:
 			covered[edge] = first
 		return cost
 
-	func _refund(price: int, built: int, now: int) -> int:
-		return price if now - built <= DAY_TICKS else int(price * BuildPrices.LATE_REFUND)
+	func _refund(price: int, built: int, now: int) -> void:
+		if now - built <= DAY_TICKS:
+			back_full += price
+		else:
+			back_late += price
 
 	## For a [type, tick] record.
-	func _refund_of(record: Array, now: int) -> int:
-		return _refund(types[record[0]].price, record[1], now)
+	func _refund_of(record: Array, now: int) -> void:
+		_refund(types[record[0]].unit_price(), record[1], now)
 
-	## Removes the whole door or window over this edge, if any, and returns its refund.
-	func _take_opening(edge: Vector3i, now: int) -> int:
+	## Removes the whole door or window over this edge, if any.
+	func _take_opening(edge: Vector3i, now: int) -> void:
 		if not covered.has(edge):
-			return 0
+			return
 		var first: Vector3i = covered[edge]
-		var refund: int = _refund_of(openings[first], now)
+		_refund_of(openings[first], now)
 		for part: Vector3i in Builder.opening_edges(first, types[openings[first][0]].width):
 			covered.erase(part)
 		openings.erase(first)
-		return refund
 
 	## Removes the wall here. With a door or window, all the walls under it go too.
-	func _take_wall(edge: Vector3i, now: int) -> int:
+	func _take_wall(edge: Vector3i, now: int) -> void:
 		if not walls.has(edge):
-			return 0
+			return
 		var edges: Array[Vector3i] = [edge]
 		if covered.has(edge):
 			edges = Builder.opening_edges(covered[edge], types[openings[covered[edge]][0]].width)
-		var refund: int = _take_opening(edge, now)
+		_take_opening(edge, now)
 		for part: Vector3i in edges:
-			refund += _refund_of(walls[part], now)
+			_refund_of(walls[part], now)
 			walls.erase(part)
-		return refund
 
-	func _take_object(object_id: int, now: int) -> int:
-		var refund: int = _refund(prices[objects[object_id][0]], objects[object_id][3], now)
+	func _take_object(object_id: int, now: int) -> void:
+		_refund(prices[objects[object_id][0]], objects[object_id][3], now)
 		objects.erase(object_id)
-		return refund
 
 
 func test_money_adds_up_and_checks_change_nothing() -> void:
@@ -183,7 +190,7 @@ func _run(seed_value: int, verify: bool) -> World:
 			pass_ticks(world, rng.randi_range(100, 4000))
 		if rng.randi_range(0, 9) == 0:
 			world.set_owner_spot(0, 0, Vector2(rng.randf_range(LOT.position.x, LOT.end.x),
-					rng.randf_range(LOT.position.y, LOT.end.y)))
+					rng.randf_range(LOT.position.y, LOT.end.y)) * BuildGrid.CELL)
 		var action: Array = _random_action(world, rng)
 		var method: String = action[0]
 		var args: Array = action[1]

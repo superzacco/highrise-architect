@@ -2,19 +2,26 @@ class_name Paths
 extends RefCounted
 ## Walking routes for people, per grid and level.
 ##
-## Two levels. Each level is split into regions (cells joined without passing a door), and doors are
-## links between regions; regions joined by links form a component, which answers can_reach(). Stairs,
-## elevators and connectors are later more links. Cell routes come from a distance field per set of
-## goals, cached and shared by everyone going there.
+## People are 1 m wide, two cells, so routes run over cell corners: every Vector2i here is a corner, at
+## BuildGrid.corner() of it. Someone can be at a corner if its four cells are free and no wall or closed
+## edge runs between them. A step to a neighboring corner is then clear all the way, and a diagonal one
+## is when all four corners of its square are. A doorway is a corner inside a door, between two edges
+## of the same door.
 ##
-## A build change updates only the cells around it. Cached fields are repaired when next used, to the
+## Two levels. Each level is split into regions (corners joined without entering or leaving a
+## doorway), and regions that touch are linked; linked regions form a component, which answers
+## can_reach(). Doorways are regions of their own, so a room's region ends at its doors. Stairs,
+## elevators and connectors are later more links. Routes come from a distance field per set of goals,
+## cached and shared by everyone going there.
+##
+## A build change updates only the corners around it. Cached fields are repaired when next used, to the
 ## exact values a fresh search would give, so results never depend on what was cached.
 
 ## Walking cost of a step in whole numbers, so that repaired and fresh fields match exactly.
 const STRAIGHT := 100000
 const DIAGONAL := 141421
 const UNREACHED := 0x7fffffff
-## Low bits of a queue entry hold the cell, the rest its distance.
+## Low bits of a queue entry hold the corner, the rest its distance.
 const CELL_BITS := 20
 const CELL_MASK := (1 << CELL_BITS) - 1
 ## Edits remembered per level. A field further behind than this is searched afresh.
@@ -32,11 +39,13 @@ const NW := 128
 # Next-step codes besides 1 to 8 for a direction.
 const UNKNOWN_STEP := 0
 const ARRIVED := 9
-# Bits of Level.edges.
+# Bits of Level.edges. CONTINUES means the edge is part of the same door as the one before it.
 const NORTH_BLOCKS := 1
 const WEST_BLOCKS := 2
 const NORTH_DOOR := 4
 const WEST_DOOR := 8
+const NORTH_CONTINUES := 16
+const WEST_CONTINUES := 32
 
 
 class Level:
@@ -45,29 +54,36 @@ class Level:
 	var level: int
 	var width: int
 	var height: int
-	var walkable := PackedByteArray()
-	## What the north and west edge of each cell do.
+	## Per cell: whether it is free to stand over, and what its north and west edge do.
+	var free := PackedByteArray()
 	var edges := PackedByteArray()
-	## Which of the eight moves out of each cell are allowed.
+	## Per cell: which object stands there and how it is turned, 0 for none. Only for version().
+	var objects := PackedInt32Array()
+	## Per corner, numbered like the cell it is the low corner of. Row and column 0 are never walkable.
+	var walkable := PackedByteArray()
+	## Whether a wall or closed edge ends at or passes through the corner.
+	var walled := PackedByteArray()
+	var doorway := PackedByteArray()
+	## Which of the eight moves out of each corner are allowed.
 	var moves := PackedByteArray()
-	var centers := PackedVector2Array()
-	## Offset in cells for each direction.
+	var points := PackedVector2Array()
+	## Offset in corners for each direction.
 	var offsets := PackedInt32Array()
 	## Offsets of the straight and the diagonal moves, indexed by the low and high half of a move mask.
 	var straight: Array[PackedInt32Array] = []
 	var diagonal: Array[PackedInt32Array] = []
 	var version: int = 1
-	## Changed cells of each of the latest edits. The first one brought serial first_edit to the next.
+	## Changed corners of each of the latest edits. The first one brought serial first_edit to the next.
 	var edits: Array[PackedInt32Array] = []
 	var first_edit: int = 0
-	## Region id of each cell, -1 if not walkable.
+	## Region id of each corner, -1 if not walkable.
 	var region := PackedInt32Array()
 	var region_cells: Dictionary[int, PackedInt32Array] = {}
-	## For each region, the cells on the far side of its doors.
+	## For each region, the corners next to it that belong to another.
 	var region_links: Dictionary[int, PackedInt32Array] = {}
 	var component: Dictionary[int, int] = {}
 	var next_region: int = 0
-	## Cells whose region may be wrong.
+	## Corners whose region may be wrong.
 	var relabel: Dictionary[int, bool] = {}
 	var fields: Dictionary[Array, Field] = {}
 	## Whether staff doors are open in this copy of the level.
@@ -82,7 +98,7 @@ class Field:
 	var dist := PackedInt32Array()
 	## Next step towards it, filled in as paths are asked for.
 	var next := PackedByteArray()
-	## Goal cells in index order, walkable or not.
+	## Goal corners in index order, walkable or not.
 	var goals := PackedInt32Array()
 	var serial: int = 0
 	var used: int = 0
@@ -90,7 +106,7 @@ class Field:
 
 ## Most distance fields kept at once, over all levels. Each is 5 bytes per cell of its grid.
 var max_fields: int = 256
-## An old field is searched afresh, not repaired, once more than one cell in this many is affected,
+## An old field is searched afresh, not repaired, once more than one corner in this many is affected,
 ## which is where repairing stops being the quicker of the two.
 var repair_limit: int = 16
 
@@ -116,15 +132,16 @@ func _init(world_grids: Array[BuildGrid], object_defs: Dictionary[StringName, Ob
 		_preferred.append(list)
 
 
-func is_walkable(grid_id: int, level: int, cell: Vector2i) -> bool:
+## Whether someone can be at this corner. Staff doors are closed.
+func is_walkable(grid_id: int, level: int, corner: Vector2i) -> bool:
 	var state: Level = _state(grid_id, level)
-	return state != null and _inside(state, cell) and state.walkable[cell.y * state.width + cell.x] != 0
+	return state != null and _inside(state, corner) and state.walkable[corner.y * state.width + corner.x] != 0
 
 
 ## Staff doors are closed unless staff is true, here and in can_reach() and distance().
-## Cell centers in grid-local meters, from the next cell to the nearest reachable goal. Empty when
-## already there or unreachable. From a cell that isn't walkable, it first leads to the nearest one
-## that is, step by step around walls.
+## Corners in grid-local meters, from the next one to the nearest reachable goal. Empty when already
+## there or unreachable. From a corner that isn't walkable, it first leads to the nearest one that is,
+## step by step around walls.
 func find_path(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i],
 		staff: bool = false) -> PackedVector2Array:
 	var path := PackedVector2Array()
@@ -138,18 +155,21 @@ func find_path(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i],
 		at = _closest(field, _escape(state, from, goals, parents))
 		if at < 0:
 			return path
-		for cell: int in _way_out(parents, at):
-			path.append(state.centers[cell])
+		for corner: int in _way_out(parents, at):
+			path.append(state.points[corner])
 	if field.dist[at] == UNREACHED:
 		return path
-	while true:
-		var step: int = field.next[at]
+	# Locals are quicker to read than members. field.next is written below, so it stays where it is.
+	var offsets: PackedInt32Array = state.offsets
+	var points: PackedVector2Array = state.points
+	var step: int = field.next[at]
+	while step != ARRIVED:
 		if step == UNKNOWN_STEP:
 			step = _choose_step(state, field, at)
-		if step == ARRIVED:
-			break
-		at += state.offsets[step - 1]
-		path.append(state.centers[at])
+		else:
+			at += offsets[step - 1]
+			path.append(points[at])
+			step = field.next[at]
 	return path
 
 
@@ -187,17 +207,17 @@ func distance(grid_id: int, level: int, from: Vector2i, goals: Array[Vector2i], 
 		at = _closest(field, _escape(state, from, goals, parents))
 		if at < 0:
 			return INF
-		# Each step of the way out is one meter. Through a wall there are no steps, just the gap.
+		# Each step of the way out is one cell long. Through a wall there are no steps, just the gap.
 		if parents.has(at):
-			extra = _way_out(parents, at).size()
+			extra = _way_out(parents, at).size() * BuildGrid.CELL
 		else:
-			extra = state.centers[at].distance_to(state.centers[start])
+			extra = state.points[at].distance_to(state.points[start])
 	var cost: int = field.dist[at]
-	return INF if cost == UNREACHED else extra + float(cost) / STRAIGHT
+	return INF if cost == UNREACHED else extra + float(cost) / STRAIGHT * BuildGrid.CELL
 
 
-## Walkable cells to use the object from: in front of it, or on any side if the front has none.
-## A staff door counts as a wall unless staff is true.
+## Walkable corners from which to use the object, facing it with the body against it: in front of it,
+## or on any side if the front has none. A staff door counts as a wall unless staff is true.
 func stand_cells(grid_id: int, object: PlacedObject, staff: bool = false) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	var state: Level = _state(grid_id, object.level, staff)
@@ -220,23 +240,38 @@ func version(grid_id: int, level: int) -> int:
 	return 0 if state == null else state.version
 
 
+## The corners along one side of a footprint, one body half-width out, whose middle is in front of it.
 func _add_side(state: Level, rect: Rect2i, side: Vector2i, into: Array[Vector2i]) -> void:
 	var along: int = rect.size.x if side.x == 0 else rect.size.y
-	for i: int in along:
-		var inner := Vector2i(rect.position.x + i, rect.end.y - 1 if side.y > 0 else rect.position.y)
+	for i: int in along + 1:
+		var corner := Vector2i(rect.position.x + i, rect.end.y + 1 if side.y > 0 else rect.position.y - 1)
 		if side.x != 0:
-			inner = Vector2i(rect.end.x - 1 if side.x > 0 else rect.position.x, rect.position.y + i)
-		var outer: Vector2i = inner + side
-		if not _inside(state, outer) or state.walkable[outer.y * state.width + outer.x] == 0:
+			corner = Vector2i(rect.end.x + 1 if side.x > 0 else rect.position.x - 1, rect.position.y + i)
+		if not _inside(state, corner) or state.walkable[corner.y * state.width + corner.x] == 0:
 			continue
-		var edge: Vector3i = Edges.between(inner, outer)
+		if _face_open(state, rect, side, i):
+			into.append(corner)
+
+
+## Whether no wall lies along the part of the object's side that someone at place i along it faces.
+func _face_open(state: Level, rect: Rect2i, side: Vector2i, i: int) -> bool:
+	var along: int = rect.size.x if side.x == 0 else rect.size.y
+	for k: int in range(maxi(i - 1, 0), mini(i + 1, along)):
+		var edge: Vector3i
+		if side.x == 0:
+			var cell := Vector2i(rect.position.x + k, rect.end.y - 1 if side.y > 0 else rect.position.y)
+			edge = Edges.between(cell, cell + side)
+		else:
+			var cell := Vector2i(rect.end.x - 1 if side.x > 0 else rect.position.x, rect.position.y + k)
+			edge = Edges.between(cell, cell + side)
 		var blocks: int = NORTH_BLOCKS if edge.z == Edges.NORTH else WEST_BLOCKS
-		if not state.edges[edge.y * state.width + edge.x] & blocks:
-			into.append(outer)
+		if state.edges[edge.y * state.width + edge.x] & blocks:
+			return false
+	return true
 
 
-func _inside(state: Level, cell: Vector2i) -> bool:
-	return cell.x >= 0 and cell.y >= 0 and cell.x < state.width and cell.y < state.height
+func _inside(state: Level, corner: Vector2i) -> bool:
+	return corner.x >= 0 and corner.y >= 0 and corner.x < state.width and corner.y < state.height
 
 
 func _state(grid_id: int, level: int, staff: bool = false) -> Level:
@@ -265,12 +300,16 @@ func _make_level(grid: BuildGrid, level: int, staff: bool) -> Level:
 	state.width = grid.size.x
 	state.height = grid.size.y
 	var count: int = state.width * state.height
-	state.walkable.resize(count)
+	state.free.resize(count)
 	state.edges.resize(count)
+	state.objects.resize(count)
+	state.walkable.resize(count)
+	state.walled.resize(count)
+	state.doorway.resize(count)
 	state.moves.resize(count)
 	state.region.resize(count)
 	state.region.fill(-1)
-	state.centers.resize(count)
+	state.points.resize(count)
 	var w: int = state.width
 	state.offsets = PackedInt32Array([-w, 1, w, -1, -w + 1, w + 1, w - 1, -w - 1])
 	for half: int in 16:
@@ -285,8 +324,10 @@ func _make_level(grid: BuildGrid, level: int, staff: bool) -> Level:
 	for i: int in count:
 		@warning_ignore("integer_division")
 		var cell := Vector2i(i % w, i / w)
-		state.centers[i] = Vector2(cell) + Vector2(0.5, 0.5)
+		state.points[i] = BuildGrid.corner(cell)
 		_read_cell(state, cell)
+	for i: int in count:
+		_read_corner(state, i)
 		state.relabel[i] = true
 	for i: int in count:
 		state.moves[i] = _moves_of(state, i)
@@ -299,78 +340,99 @@ func _read_cell(state: Level, cell: Vector2i) -> void:
 	var grid: BuildGrid = state.grid
 	var level: int = state.level
 	var open: bool = level == 0 or grid.get_floor(level, cell) != BuildGrid.FloorKind.NONE
-	if open:
-		var object_id: int = grid.get_object_at(level, cell)
-		if object_id != -1:
-			var def: ObjectDef = _defs.get(grid.get_object(object_id).def_id)
-			open = def != null and not def.blocks_walking
+	var stands: int = 0
+	var object_id: int = grid.get_object_at(level, cell)
+	if object_id != -1:
+		var object: PlacedObject = grid.get_object(object_id)
+		stands = object_id * 4 + object.rotation
+		var def: ObjectDef = _defs.get(object.def_id)
+		open = open and def != null and not def.blocks_walking
 	var bits: int = 0
 	var staff_doors: int = 0
-	var north: BuildGrid.EdgeKind = grid.get_edge(level, Edges.north(cell))
-	if north == BuildGrid.EdgeKind.DOOR:
-		if grid.is_staff_only(level, Edges.north(cell)):
-			staff_doors |= NORTH_DOOR
-			bits |= NORTH_DOOR if state.staff else NORTH_BLOCKS
-		else:
-			bits |= NORTH_DOOR
-	elif north != BuildGrid.EdgeKind.NONE:
-		bits |= NORTH_BLOCKS
-	var west: BuildGrid.EdgeKind = grid.get_edge(level, Edges.west(cell))
-	if west == BuildGrid.EdgeKind.DOOR:
-		if grid.is_staff_only(level, Edges.west(cell)):
-			staff_doors |= WEST_DOOR
-			bits |= WEST_DOOR if state.staff else WEST_BLOCKS
-		else:
-			bits |= WEST_DOOR
-	elif west != BuildGrid.EdgeKind.NONE:
-		bits |= WEST_BLOCKS
+	for side: int in 2:
+		var edge := Vector3i(cell.x, cell.y, side)
+		var kind: BuildGrid.EdgeKind = grid.get_edge(level, edge)
+		if kind == BuildGrid.EdgeKind.NONE:
+			continue
+		var door: int = NORTH_DOOR if side == Edges.NORTH else WEST_DOOR
+		var staff_only: bool = kind == BuildGrid.EdgeKind.DOOR and grid.is_staff_only(level, edge)
+		if staff_only:
+			staff_doors |= door
+		if kind != BuildGrid.EdgeKind.DOOR or (staff_only and not state.staff):
+			bits |= NORTH_BLOCKS if side == Edges.NORTH else WEST_BLOCKS
+			continue
+		bits |= door
+		if grid.opening_offset(level, edge) > 0:
+			bits |= NORTH_CONTINUES if side == Edges.NORTH else WEST_CONTINUES
 	var at: int = cell.y * state.width + cell.x
 	if not state.staff:
 		if staff_doors == 0:
 			state.staff_doors.erase(at)
 		else:
 			state.staff_doors[at] = staff_doors
-	state.walkable[at] = 1 if open else 0
+	state.free[at] = 1 if open else 0
 	state.edges[at] = bits
+	state.objects[at] = stands
 
 
-## The straight steps out of a cell. The two masks say which edge bits of Level.edges stop them.
-func _straight_moves(state: Level, at: int, north: int, west: int) -> int:
+## Works out a corner from the four cells and four edges around it.
+func _read_corner(state: Level, at: int) -> void:
 	var w: int = state.width
 	var x: int = at % w
-	var mask: int = 0
-	if state.walkable[at] == 0:
-		return mask
-	if at >= w and state.walkable[at - w] != 0 and not state.edges[at] & north:
-		mask |= N
-	if x < w - 1 and state.walkable[at + 1] != 0 and not state.edges[at + 1] & west:
-		mask |= E
-	if at + w < w * state.height and state.walkable[at + w] != 0 and not state.edges[at + w] & north:
-		mask |= S
-	if x > 0 and state.walkable[at - 1] != 0 and not state.edges[at] & west:
-		mask |= W
-	return mask
+	var has_west: bool = x > 0
+	var has_north: bool = at >= w
+	# The edges leaving the corner: up and down are west edges, left and right north edges.
+	var up: int = state.edges[at - w] if has_north else 0
+	var left: int = state.edges[at - 1] if has_west else 0
+	var here: int = state.edges[at]
+	var walled: bool = (up | here) & WEST_BLOCKS != 0 or (left | here) & NORTH_BLOCKS != 0
+	var open: bool = (not walled and has_west and has_north and state.free[at] != 0 and state.free[at - 1] != 0
+			and state.free[at - w] != 0 and state.free[at - w - 1] != 0)
+	var door: bool = false
+	if open:
+		var upright: int = (up | here) & WEST_DOOR
+		var across: int = (left | here) & NORTH_DOOR
+		if upright or across:
+			door = true
+			# Only in the middle of one door. Anywhere else there is a post.
+			if upright:
+				open = not across and up & WEST_DOOR != 0 and here & WEST_CONTINUES != 0
+			else:
+				open = left & NORTH_DOOR != 0 and here & NORTH_CONTINUES != 0
+	state.walkable[at] = 1 if open else 0
+	state.walled[at] = 1 if walled else 0
+	state.doorway[at] = 1 if open and door else 0
 
 
-## Straight steps that use no door.
-func _clear_moves(state: Level, at: int) -> int:
-	return _straight_moves(state, at, NORTH_BLOCKS | NORTH_DOOR, WEST_BLOCKS | WEST_DOOR)
-
-
-## A diagonal needs all four straight steps around the corner, so corners are never cut. None of them
-## may be a door, as doors have a post at each end.
+## A diagonal needs all four corners of its square. Row and column 0 are never walkable, so only the
+## far sides need a bounds check.
 func _moves_of(state: Level, at: int) -> int:
+	var walkable: PackedByteArray = state.walkable
+	if walkable[at] == 0:
+		return 0
 	var w: int = state.width
-	var clear: int = _clear_moves(state, at)
-	var mask: int = _straight_moves(state, at, NORTH_BLOCKS, WEST_BLOCKS)
-	if clear & N and clear & E and _clear_moves(state, at - w) & E and _clear_moves(state, at + 1) & N:
-		mask |= NE
-	if clear & S and clear & E and _clear_moves(state, at + w) & E and _clear_moves(state, at + 1) & S:
-		mask |= SE
-	if clear & S and clear & W and _clear_moves(state, at + w) & W and _clear_moves(state, at - 1) & S:
-		mask |= SW
-	if clear & N and clear & W and _clear_moves(state, at - w) & W and _clear_moves(state, at - 1) & N:
-		mask |= NW
+	var count: int = w * state.height
+	var north: bool = walkable[at - w] != 0
+	var west: bool = walkable[at - 1] != 0
+	var east: bool = at + 1 < count and walkable[at + 1] != 0
+	var south: bool = at + w < count and walkable[at + w] != 0
+	var mask: int = 0
+	if north:
+		mask |= N
+		if east and walkable[at - w + 1] != 0:
+			mask |= NE
+		if west and walkable[at - w - 1] != 0:
+			mask |= NW
+	if south:
+		mask |= S
+		if east and at + w + 1 < count and walkable[at + w + 1] != 0:
+			mask |= SE
+		if west and walkable[at + w - 1] != 0:
+			mask |= SW
+	if east:
+		mask |= E
+	if west:
+		mask |= W
 	return mask
 
 
@@ -395,22 +457,36 @@ func _on_grid_changed(level: int, area: Rect2i, grid_id: int) -> void:
 		public.version += 1
 
 
-## Rereads the cells in the area. True if anything about walking changed.
+## Rereads the cells in the area. True if anything that an answer is worked out from changed. That can be
+## so with every corner as it was: a wall can take away a place to stand at an object, and turning one
+## moves its front.
 func _update_level(state: Level, area: Rect2i) -> bool:
 	var bounds := Rect2i(0, 0, state.width, state.height)
 	var direct: Rect2i = area.intersection(bounds)
-	var around: Rect2i = area.grow(1).intersection(bounds)
-	var changed: Dictionary[int, bool] = {}
-	var regions_changed: Dictionary[int, bool] = {}
+	var cells_changed: bool = false
 	for y: int in range(direct.position.y, direct.end.y):
 		for x: int in range(direct.position.x, direct.end.x):
 			var at: int = y * state.width + x
-			var was_walkable: int = state.walkable[at]
+			var was_free: int = state.free[at]
 			var was_edges: int = state.edges[at]
+			var was_object: int = state.objects[at]
 			_read_cell(state, Vector2i(x, y))
+			if state.free[at] != was_free or state.edges[at] != was_edges or state.objects[at] != was_object:
+				cells_changed = true
+	# A cell touches the corners on its far sides too, and a corner's moves depend on its neighbors.
+	var corners: Rect2i = Rect2i(area.position, area.size + Vector2i.ONE).intersection(bounds)
+	var around: Rect2i = Rect2i(area.position, area.size + Vector2i.ONE).grow(1).intersection(bounds)
+	var changed: Dictionary[int, bool] = {}
+	var regions_changed: Dictionary[int, bool] = {}
+	for y: int in range(corners.position.y, corners.end.y):
+		for x: int in range(corners.position.x, corners.end.x):
+			var at: int = y * state.width + x
+			var was_walkable: int = state.walkable[at]
+			var was_doorway: int = state.doorway[at]
+			_read_corner(state, at)
 			if state.walkable[at] != was_walkable:
 				changed[at] = true
-			if state.edges[at] != was_edges:
+			if state.doorway[at] != was_doorway:
 				regions_changed[at] = true
 	for y: int in range(around.position.y, around.end.y):
 		for x: int in range(around.position.x, around.end.x):
@@ -422,16 +498,15 @@ func _update_level(state: Level, area: Rect2i) -> bool:
 	for at: int in changed:
 		regions_changed[at] = true
 	state.relabel.merge(regions_changed)
-	if changed.is_empty():
-		return false
-	state.edits.append(PackedInt32Array(changed.keys()))
-	if state.edits.size() > EDIT_LOG:
-		state.edits.pop_front()
-		state.first_edit += 1
-	return true
+	if not changed.is_empty():
+		state.edits.append(PackedInt32Array(changed.keys()))
+		if state.edits.size() > EDIT_LOG:
+			state.edits.pop_front()
+			state.first_edit += 1
+	return cells_changed
 
 
-## Refloods the regions that touch changed cells, then rejoins regions across doors.
+## Refloods the regions that touch changed corners, then rejoins them across doorways.
 func _update_regions(state: Level) -> void:
 	if state.relabel.is_empty():
 		return
@@ -449,28 +524,27 @@ func _update_regions(state: Level) -> void:
 		state.region_links.erase(id)
 	for at: int in loose:
 		state.region[at] = -1
-	for seed_cell: int in loose:
-		if state.walkable[seed_cell] == 0 or state.region[seed_cell] >= 0:
+	for seed_corner: int in loose:
+		if state.walkable[seed_corner] == 0 or state.region[seed_corner] >= 0:
 			continue
 		var id: int = state.next_region
 		state.next_region += 1
-		var cells := PackedInt32Array([seed_cell])
+		var corners := PackedInt32Array([seed_corner])
 		var links := PackedInt32Array()
-		state.region[seed_cell] = id
+		var doorway: int = state.doorway[seed_corner]
+		state.region[seed_corner] = id
 		var head: int = 0
-		while head < cells.size():
-			var at: int = cells[head]
+		while head < corners.size():
+			var at: int = corners[head]
 			head += 1
 			for offset: int in state.straight[state.moves[at] & 15]:
 				var near: int = at + offset
-				# The edge between two cells belongs to the one with the higher index.
-				var door: int = WEST_DOOR if absi(offset) == 1 else NORTH_DOOR
-				if state.edges[maxi(at, near)] & door:
+				if state.doorway[near] != doorway:
 					links.append(near)
 				elif state.region[near] < 0:
 					state.region[near] = id
-					cells.append(near)
-		state.region_cells[id] = cells
+					corners.append(near)
+		state.region_cells[id] = corners
 		state.region_links[id] = links
 	state.relabel.clear()
 	_join_regions(state)
@@ -485,20 +559,22 @@ func _join_regions(state: Level) -> void:
 		var open: Array[int] = [first]
 		while not open.is_empty():
 			var id: int = open.pop_back()
-			for cell: int in state.region_links[id]:
-				var other: int = state.region[cell]
+			for corner: int in state.region_links[id]:
+				var other: int = state.region[corner]
 				if not state.component.has(other):
 					state.component[other] = first
 					open.append(other)
 
 
-## Where someone on a cell that isn't walkable could step to: the closest cells, going round walls,
-## from which a goal can be reached. Empty if there are none. Fills parents with the cell before each
-## one searched (-1 for the start), for _way_out. If there is no way round the walls, the result is
-## the closest such cell through them, which has no parent.
+## Where someone on a corner that isn't walkable could step to: the closest corners, going round walls,
+## from which a goal can be reached. Empty if there are none. A way round walls never steps onto a
+## corner with a wall at it, so it can't cross one. Fills parents with the corner before each one
+## searched (-1 for the start), for _way_out. If there is no way round the walls, the result is the
+## closest such corner through them, which has no parent.
 func _escape(state: Level, from: Vector2i, goals: Array[Vector2i], parents: Dictionary[int, int]) -> PackedInt32Array:
 	_update_regions(state)
 	var w: int = state.width
+	var count: int = w * state.height
 	var wanted: Dictionary[int, bool] = {}
 	for goal: Vector2i in goals:
 		if _inside(state, goal) and state.region[goal.y * w + goal.x] >= 0:
@@ -523,26 +599,26 @@ func _escape(state: Level, from: Vector2i, goals: Array[Vector2i], parents: Dict
 			found.append(at)
 		var x: int = at % w
 		var near := PackedInt32Array()
-		if at >= w and not state.edges[at] & NORTH_BLOCKS:
+		if at >= w:
 			near.append(at - w)
-		if x < w - 1 and not state.edges[at + 1] & WEST_BLOCKS:
+		if x < w - 1:
 			near.append(at + 1)
-		if at + w < w * state.height and not state.edges[at + w] & NORTH_BLOCKS:
+		if at + w < count:
 			near.append(at + w)
-		if x > 0 and not state.edges[at] & WEST_BLOCKS:
+		if x > 0:
 			near.append(at - 1)
-		for next_cell: int in near:
-			if not parents.has(next_cell):
-				parents[next_cell] = at
-				queue.append(next_cell)
+		for next_corner: int in near:
+			if state.walled[next_corner] == 0 and not parents.has(next_corner):
+				parents[next_corner] = at
+				queue.append(next_corner)
 	if not found.is_empty():
 		return found
 	# Walled in on every side: take the closest one through the wall.
 	var best: int = -1
 	var best_distance: float = INF
-	for at: int in w * state.height:
+	for at: int in count:
 		if state.region[at] >= 0 and wanted.has(state.component[state.region[at]]):
-			var gap: float = state.centers[at].distance_squared_to(state.centers[start])
+			var gap: float = state.points[at].distance_squared_to(state.points[start])
 			if gap < best_distance:
 				best = at
 				best_distance = gap
@@ -628,8 +704,9 @@ func _search(state: Level, field: Field) -> void:
 
 
 ## Dijkstra from the seeds, which are sorted. With only two step costs, two plain queues stay sorted
-## by themselves, so no heap is needed.
-func _spread(state: Level, field: Field, seeds: PackedInt64Array) -> void:
+## by themselves, so no heap is needed. Every corner settled is added to settled, if one is given.
+func _spread(state: Level, field: Field, seeds: PackedInt64Array, settled: Dictionary[int, bool] = {},
+		record: bool = false) -> void:
 	var dist: PackedInt32Array = field.dist
 	# Locals are quicker to read than members, and this loop is where the time goes.
 	var moves: PackedByteArray = state.moves
@@ -664,6 +741,8 @@ func _spread(state: Level, field: Field, seeds: PackedInt64Array) -> void:
 		var cost: int = entry >> CELL_BITS
 		if dist[at] != cost:
 			continue
+		if record:
+			settled[at] = true
 		var mask: int = moves[at]
 		var reached: int = cost + STRAIGHT
 		for offset: int in straight[mask & 15]:
@@ -766,8 +845,24 @@ func _repair(state: Level, field: Field) -> void:
 			seeds.append(best << CELL_BITS | at)
 	seeds.sort()
 	field.dist = dist
-	field.next.fill(UNKNOWN_STEP)
-	_spread(state, field, seeds)
+	# changed now holds every corner whose moves or distance may differ, once spreading adds its own.
+	_spread(state, field, seeds, changed, true)
+	_forget_steps(state, field, changed, too_many)
+
+
+## A next step follows from a corner's moves and the distances around it, so only those at or beside a
+## changed corner are chosen again.
+func _forget_steps(state: Level, field: Field, changed: Dictionary[int, bool], too_many: int) -> void:
+	if changed.size() > too_many:
+		field.next.fill(UNKNOWN_STEP)
+		return
+	var count: int = state.width * state.height
+	for at: int in changed:
+		field.next[at] = UNKNOWN_STEP
+		for offset: int in state.offsets:
+			var near: int = at + offset
+			if near >= 0 and near < count:
+				field.next[near] = UNKNOWN_STEP
 
 
 ## Whether a cell's distance still follows from a goal or a neighbor.

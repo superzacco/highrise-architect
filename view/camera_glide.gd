@@ -39,6 +39,10 @@ func is_flying() -> bool:
 
 
 func _process(delta: float) -> void:
+	# A newer camera move has taken the view: this one is over, and must not take it back.
+	if get_viewport().get_camera_3d() != self:
+		set_process(false)
+		return
 	_time += delta
 	var t := smoothstep(0.0, 1.0, _time / DURATION)
 	global_transform = _from.interpolate_with(_to.global_transform, t)

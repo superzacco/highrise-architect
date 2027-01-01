@@ -8,5 +8,6 @@ id = &"staff_door"
 display_name = "Staff Door"
 kind = 2
 price = 7000
+width = 2
 color = Color(0.25, 0.4, 0.6, 1)
 staff_only = true

@@ -9,4 +9,4 @@ display_name = "Sliding Door"
 kind = 2
 price = 25000
 color = Color(0.6, 0.82, 0.9, 1)
-width = 2
+width = 4

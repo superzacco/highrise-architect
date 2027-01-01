@@ -7,7 +7,7 @@ extends Resource
 @export var category: StringName = &"display"
 ## Sub-tab in the Displays menu: food_drink, clothes, home or checkout. Equipment has one list.
 @export var group: StringName = &""
-## Footprint in cells before rotation: x is width, y is depth. The front faces +Z.
+## Footprint in cells (BuildGrid.CELL meters each) before rotation: x is width, y is depth. The front faces +Z.
 @export var size: Vector2i = Vector2i.ONE
 @export var height: float = 1.0
 ## Price in cents.

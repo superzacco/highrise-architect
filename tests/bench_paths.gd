@@ -2,7 +2,8 @@ extends SceneTree
 ## Path benchmark, not part of the tests. Run with:
 ## godot --headless --path . --script res://tests/bench_paths.gd
 
-const SIZE := 48
+## Cells along each side: 48 m.
+const SIZE := 96
 const PEOPLE := 5000
 const PER_TICK := 200
 const DESTINATIONS := 60
@@ -34,14 +35,14 @@ func _initialize() -> void:
 		paths.can_reach(0, 0, _starts[i], _goal_sets[i % DESTINATIONS])
 	print("can_reach: %.2f us each" % (_ms(start) * 1000.0 / PEOPLE))
 
-	var aisle: Array[Vector3i] = Builder.line_edges(Vector2i(24, 10), Vector2i(24, 30))
+	var aisle: Array[Vector3i] = Builder.line_edges(Vector2i(48, 20), Vector2i(48, 60))
 	_edit("wall across the middle aisles", func() -> BuildCheck: return _world.build.place_walls(0, 0, aisle))
 	_edit("that wall removed", func() -> BuildCheck: return _world.build.remove_edges(0, 0, aisle))
-	_edit("one crate in an aisle", func() -> BuildCheck: return _world.build.place_object(0, 0, &"crate", Vector2i(23, 18), 0))
-	_edit("a door in a room wall", func() -> BuildCheck: return _world.build.place_opening(0, 0, Edges.south(Vector2i(13, 8)), BuildGrid.EdgeKind.DOOR))
+	_edit("one crate in an aisle", func() -> BuildCheck: return _world.build.place_object(0, 0, &"crate", Vector2i(46, 36), 0))
+	_edit("a door in a room wall", func() -> BuildCheck: return _world.build.place_opening(0, 0, Edges.south(Vector2i(26, 17)), BuildGrid.EdgeKind.DOOR))
 
 	_edit("a staff door in another room wall", func() -> BuildCheck:
-		return _world.build.place_opening_type(0, 0, Edges.south(Vector2i(19, 8)), &"staff_door"))
+		return _world.build.place_opening_type(0, 0, Edges.south(Vector2i(38, 17)), &"staff_door"))
 	_mixed = true
 	start = Time.get_ticks_usec()
 	paths.version(0, 0)
@@ -49,7 +50,7 @@ func _initialize() -> void:
 	print("staff copy of the level built: %.2f ms" % _ms(start))
 	_run("staff door, half staff, fields built as asked", PEOPLE)
 	_run("staff door, half staff, warm", PEOPLE)
-	_edit("staff door on the level, one more crate", func() -> BuildCheck: return _world.build.place_object(0, 0, &"crate", Vector2i(23, 21), 0))
+	_edit("staff door on the level, one more crate", func() -> BuildCheck: return _world.build.place_object(0, 0, &"crate", Vector2i(46, 42), 0))
 
 	var bytes: int = 0
 	var fields: int = 0
@@ -61,7 +62,8 @@ func _initialize() -> void:
 	quit()
 
 
-## Shelf rows in aisles with a few walled rooms along the top and bottom.
+## Shelf rows in aisles with a few walled rooms along the top and bottom. The same building in meters as
+## on the old 1 m cells, with today's 0.5 m deep shelves.
 func _build_floor() -> void:
 	_world = World.new(_defs(), 1)
 	var grid := BuildGrid.new(0, Vector2i(SIZE, SIZE))
@@ -69,19 +71,19 @@ func _build_floor() -> void:
 	_world.grids.append(grid)
 	_world.money.earn(1000000000, &"bench")
 	var rooms: int = 0
-	for x: int in range(0, SIZE, 8):
-		for y: int in [2, 39]:
-			_world.build.place_room(0, 0, Rect2i(x, y, 8, 7))
-			_world.build.place_opening(0, 0, Edges.south(Vector2i(x + 3, y + 6)) if y < 20 else Edges.north(Vector2i(x + 3, y)),
+	for x: int in range(0, SIZE, 16):
+		for y: int in [4, 78]:
+			_world.build.place_room(0, 0, Rect2i(x, y, 16, 14))
+			_world.build.place_opening(0, 0, Edges.south(Vector2i(x + 6, y + 13)) if y < 40 else Edges.north(Vector2i(x + 6, y)),
 					BuildGrid.EdgeKind.DOOR)
 			rooms += 1
 	var rows: int = 0
-	for y: int in range(11, 37, 3):
-		for x: int in [2, 13, 26, 37]:
+	for y: int in range(22, 74, 6):
+		for x: int in [4, 26, 52, 74]:
 			for i: int in 4:
-				_world.build.place_object(0, 0, &"dry_shelf", Vector2i(x + i * 2, y), 0)
+				_world.build.place_object(0, 0, &"dry_shelf", Vector2i(x + i * 4, y), 0)
 			rows += 1
-	print("floor: %d x %d, %d rooms and shelf rows" % [SIZE, SIZE, rooms + rows])
+	print("floor: %d x %d cells, %d rooms and shelf rows" % [SIZE, SIZE, rooms + rows])
 
 
 func _pick_requests() -> void:
@@ -142,7 +144,7 @@ func _ms(start: int) -> float:
 
 func _defs() -> Array[ObjectDef]:
 	var result: Array[ObjectDef] = []
-	for pair: Array in [[&"dry_shelf", Vector2i(2, 1)], [&"crate", Vector2i(1, 1)]]:
+	for pair: Array in [[&"dry_shelf", Vector2i(4, 1)], [&"crate", Vector2i(2, 2)]]:
 		var def := ObjectDef.new()
 		def.id = pair[0]
 		def.size = pair[1]

@@ -16,6 +16,39 @@ decision to DESIGN.md and delete the question here.
 Decided: see [specs/first-shop.md](specs/first-shop.md). Ask about staff mood, breakdowns and supplier
 prices before step 5.
 
+Asked in chat and not answered yet. The agent's pick is in brackets; none of it is decided or built:
+
+- Aisle tool lays: floor only, floor that keeps furniture off [pick], or floor plus shelves on both sides?
+- Delivery: a truck pulls up and boxes appear [pick], boxes just appear (now), or you unload the truck?
+- Putting a box down: neatly (now), thrown, or tap to place and hold to throw [pick]?
+- Till: stand behind it [pick, being built], anywhere within reach, or a locked till view?
+- Wrong change: impossible (now), or too much costs you and too little annoys them [pick]?
+- Two people meeting in a narrow aisle: wait, squeeze past slowly [pick], or give up when it is packed?
+- Carts: from a cart stand you buy [pick], brought along if aisles are wide, or also baskets?
+- People leaving without paying: caught like thieves [pick], not at all, or by blocking the door?
+- Closing time: nobody new and those inside finish [pick, as it works now], a last rush, or a sign you flip?
+- Thought bubbles: only when something is wrong [pick], always a small icon, or only on a look or click?
+
+From building the customers, numbers in `data/customer_tuning.gd`:
+
+- A new game starts at 7:00 and the shop opens at 8:00, so the first sale takes about 50 seconds.
+  Start closer to opening, or is that time for stocking?
+- People queue for 60 game minutes, which is 25 real seconds at 1x. Too short while you are at the
+  computer or carrying boxes?
+- Should scanning and giving change work while the game is paused? They do now.
+- Counting out too much change shows in red until you take some back. Or should the key be refused?
+- Change keys are $20, $10, $5, $1, 25c, 10c and 5c. Add $50 and 50c for fewer presses?
+- Customers leave with empty hands after paying. Should they carry a bag out?
+- Customers walk through you. Should they go round you, or bump into you?
+- Only stars bring customers (about 20 a day per star, at most 100). Should more products, a bigger shop
+  or ads bring more too? In a test week, $720 of extra furniture earned only about $10 more a day.
+- One walkout costs 0.08 stars and a happy visit earns 0.03. In a test, three minutes away from a busy
+  till took the shop from about 3 stars to 0.7. Too harsh?
+- The price is fixed when an item is picked up, not at the till. Right?
+- Each change key keeps the customer waiting patiently, as a scan does. Otherwise they leave after about
+  3 seconds at 8x. Right?
+- Left click scans even with a box in that hand; right click scans only with that hand empty. Right?
+
 ## Undecided from the second round
 
 - Managing from overhead unlocks with your first manager, or through the research tree. The user leans
